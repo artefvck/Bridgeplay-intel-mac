@@ -197,18 +197,23 @@ void np_hooks_compat_publish_originals(void) {
 }
 
 // Proton converts is only for Linux, so the oslist match fails on macOS and the
-// app shows "Install on Windows". Forcing x0 non-zero takes the from_oslist
-// write path.
+// app shows "Install on Windows". Forcing the first argument non-zero takes the from_oslist
+// write path. The appid read needs the tool pointer in a known register, which only the
+// arm64 site has; on x86_64 the gate is still forced, without the appid in the log.
 static void instrument_oslist_override_gate(void *address, void *ctx_) {
     (void)address;
-    np_arm64_ctx_t *ctx = (np_arm64_ctx_t *)ctx_;
-    if (ctx->general.x[0] != 0)
+    np_hook_ctx_t *ctx = (np_hook_ctx_t *)ctx_;
+    if (NP_HOOK_ARG0(ctx) != 0)
         return;
-    ctx->general.x[0] = 1;
-    uint64_t tool = ctx->general.x[21];
+    NP_HOOK_ARG0(ctx) = 1;
+#if defined(__arm64__)
+    uint64_t tool = NP_HOOK_TOOL_REG(ctx);
     uint32_t appid = (tool && np_plausible_ptr(tool) && np_compat_layout_known())
                      ? *(uint32_t *)(tool + np_compat_tool_off(COMPAT_TOOL_APPID_OFF)) : 0;
     NP_LOG("instrument_oslist_override_gate: appid=%u install platform forced to tool from_oslist", appid);
+#else
+    NP_LOG("instrument_oslist_override_gate: install platform forced to tool from_oslist");
+#endif
 }
 
 #define TOOL_VERSION_OFF      0x04
@@ -220,9 +225,9 @@ static void instrument_oslist_override_gate(void *address, void *ctx_) {
 // directory.
 static void instrument_resolver_local_redirect(void *address, void *ctx_) {
     (void)address;
-    np_arm64_ctx_t *ctx = (np_arm64_ctx_t *)ctx_;
+    np_hook_ctx_t *ctx = (np_hook_ctx_t *)ctx_;
 
-    uint64_t tool = ctx->general.x[0];
+    uint64_t tool = NP_HOOK_ARG0(ctx);
     if (!tool || !np_plausible_ptr(tool))
         return;
     if (!np_compat_layout_known()) {
