@@ -7,6 +7,26 @@
 
 #include <dlfcn.h>
 #include <string.h>
+#if defined(__x86_64__)
+// The walker below decodes arm64 ADRP/BL and __objc_stubs strides; there is no x86_64
+// walker yet. Resolution on Intel Steam is therefore AOB-only: every signature in
+// signatures/macos.x86_64/ must carry an aob_hex, and the resolver still requires a sole
+// match at a known function start. Until that database exists the x86_64 slice registers
+// the compat tools and installs no steamclient hooks, by the loader's fail-soft design.
+uintptr_t np_locate_anchor(const struct mach_header_64 *mh, intptr_t slide,
+                            uintptr_t text_base, size_t text_size,
+                            const np_anchor_t *anchor) {
+    (void)mh; (void)slide; (void)text_base; (void)text_size; (void)anchor;
+    return 0;
+}
+
+uintptr_t np_rtti_vptr(const struct mach_header_64 *mh, intptr_t slide,
+                       uintptr_t text_base, size_t text_size,
+                       const char *type_name) {
+    (void)mh; (void)slide; (void)text_base; (void)text_size; (void)type_name;
+    return 0;
+}
+#else
 
 // Default opcode filter: BLR Xn
 #define DEFAULT_INSN      0xD63F0000u
@@ -655,3 +675,4 @@ uintptr_t np_rtti_vptr(const struct mach_header_64 *mh, intptr_t slide,
     if (!found) NP_WARN("rtti: no vtable for type name '%s'", type_name);
     return found;
 }
+#endif // arm64 anchor walker

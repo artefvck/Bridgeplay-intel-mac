@@ -99,7 +99,13 @@ static void sigdb_path_for(char *buf, size_t buf_size) {
     }
 
     char dir[512];
+    // The slice running picks its database: signatures are per-arch AOBs, and the x86_64
+    // directory stays absent until an Intel Steam signature database exists.
+#if defined(__x86_64__)
+    np_support_path(dir, sizeof(dir), home, "signatures/macos.x86_64");
+#else
     np_support_path(dir, sizeof(dir), home, "signatures/macos.arm64");
+#endif
 
     if (pick_latest_sigdb(dir, buf, buf_size) == 0)
         return;
