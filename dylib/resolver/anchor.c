@@ -7,6 +7,103 @@
 
 #include <dlfcn.h>
 #include <string.h>
+static const char *const data_segs[] = {"__DATA_CONST", "__DATA"};
+#define N_DATA_SEGS ((int)(sizeof(data_segs) / sizeof(data_segs[0])))
+
+static uintptr_t type_name_va(const struct mach_header_64 *mh, intptr_t slide,
+                              const char *name) {
+    uintptr_t base;
+    size_t size;
+    if (np_find_segment(mh, slide, "__TEXT", &base, &size) != 0) return 0;
+
+    size_t len = strlen(name);
+    if (size <= len + 1) return 0;
+
+    const char *region = (const char *)base;
+    uintptr_t found = 0;
+    for (size_t off = 1; off + len < size; off++) {
+        if (region[off] != name[0]) continue;
+        if (region[off - 1] != '\0') continue;
+        if (memcmp(region + off, name, len) != 0) continue;
+        if (region[off + len] != '\0') continue;
+        if (found) return 0;            // more than one hit, give up
+        found = base + off;
+        off += len;
+    }
+    return found;
+}
+
+// Subclass typeinfos point at their base, so referrers are not unique: a vtable
+// is told apart by shape. The slot below the typeinfo holds offset-to-top,
+// which is zero only for a primary vtable, and the slot above holds the first
+// virtual, which lands in code (slot 0 is often a thunk or one-instruction
+// getter). The zero check also rejects the base-class field of a derived
+// typeinfo, which sits above the name pointer.
+static uintptr_t vptr_from_typeinfo(const struct mach_header_64 *mh, intptr_t slide,
+                                    uintptr_t text, size_t text_sz, uintptr_t ti) {
+    uintptr_t found = 0;
+
+    for (int s = 0; s < N_DATA_SEGS; s++) {
+        uintptr_t base;
+        size_t size;
+        if (np_find_segment(mh, slide, data_segs[s], &base, &size) != 0) continue;
+        if (size < 3 * sizeof(uintptr_t)) continue;
+
+        const uintptr_t *p = (const uintptr_t *)base;
+        size_t n = size / sizeof(uintptr_t);
+        for (size_t i = 1; i + 1 < n; i++) {
+            if (p[i] != ti) continue;
+            if (p[i - 1] != 0) continue;
+            uintptr_t fn = p[i + 1];
+            if (fn < text || fn >= text + text_sz) continue;
+#ifndef __x86_64__
+            if (fn & 3) continue;
+#endif
+            if (found) return 0;        // more than one primary vtable, give up
+            found = base + (i + 1) * sizeof(uintptr_t);
+        }
+    }
+    return found;
+}
+
+uintptr_t np_rtti_vptr(const struct mach_header_64 *mh, intptr_t slide,
+                       uintptr_t text_base, size_t text_size,
+                       const char *type_name) {
+    if (!mh || !type_name || !*type_name || !text_base || !text_size) return 0;
+
+    uintptr_t name = type_name_va(mh, slide, type_name);
+    if (!name) {
+        NP_WARN("rtti: no unique type name '%s'", type_name);
+        return 0;
+    }
+
+    uintptr_t found = 0;
+
+    for (int s = 0; s < N_DATA_SEGS; s++) {
+        uintptr_t base;
+        size_t size;
+        if (np_find_segment(mh, slide, data_segs[s], &base, &size) != 0) continue;
+        if (size < 2 * sizeof(uintptr_t)) continue;
+
+        const uintptr_t *p = (const uintptr_t *)base;
+        size_t n = size / sizeof(uintptr_t);
+        for (size_t i = 1; i < n; i++) {
+            if (p[i] != name) continue;
+            // The name sits at typeinfo+8, so the object starts a slot earlier.
+            uintptr_t vptr = vptr_from_typeinfo(mh, slide, text_base, text_size,
+                                                base + (i - 1) * sizeof(uintptr_t));
+            if (!vptr) continue;
+            if (found && found != vptr) {
+                NP_WARN("rtti: '%s' reaches more than one vtable", type_name);
+                return 0;
+            }
+            found = vptr;
+        }
+    }
+
+    if (!found) NP_WARN("rtti: no vtable for type name '%s'", type_name);
+    return found;
+}
 #if defined(__x86_64__)
 // The walker below decodes arm64 ADRP/BL and __objc_stubs strides; there is no x86_64
 // walker yet. Resolution on Intel Steam is therefore AOB-only: every signature in
@@ -21,20 +118,13 @@ uintptr_t np_locate_anchor(const struct mach_header_64 *mh, intptr_t slide,
     return 0;
 }
 
-uintptr_t np_rtti_vptr(const struct mach_header_64 *mh, intptr_t slide,
-                       uintptr_t text_base, size_t text_size,
-                       const char *type_name) {
-    (void)mh; (void)slide; (void)text_base; (void)text_size; (void)type_name;
-    return 0;
-}
+
 #else
 
 // Default opcode filter: BLR Xn
 #define DEFAULT_INSN      0xD63F0000u
 #define DEFAULT_INSN_MASK 0xFFFFFC1Fu
 
-static const char *const data_segs[] = {"__DATA_CONST", "__DATA"};
-#define N_DATA_SEGS ((int)(sizeof(data_segs) / sizeof(data_segs[0])))
 
 // AArch64 instruction helpers
 // Decode ADRP: 1 00 10000 immhi(19) Rd(5)  with immlo in bits [30:29].
@@ -583,97 +673,4 @@ uintptr_t np_locate_anchor(const struct mach_header_64 *mh, intptr_t slide,
     return fn;
 }
 
-// RTTI pass: mangled type name to typeinfo to vtable
-static uintptr_t type_name_va(const struct mach_header_64 *mh, intptr_t slide,
-                              const char *name) {
-    uintptr_t base;
-    size_t size;
-    if (np_find_segment(mh, slide, "__TEXT", &base, &size) != 0) return 0;
-
-    size_t len = strlen(name);
-    if (size <= len + 1) return 0;
-
-    const char *region = (const char *)base;
-    uintptr_t found = 0;
-    for (size_t off = 1; off + len < size; off++) {
-        if (region[off] != name[0]) continue;
-        if (region[off - 1] != '\0') continue;
-        if (memcmp(region + off, name, len) != 0) continue;
-        if (region[off + len] != '\0') continue;
-        if (found) return 0;            // more than one hit, give up
-        found = base + off;
-        off += len;
-    }
-    return found;
-}
-
-// Subclass typeinfos point at their base, so referrers are not unique: a vtable
-// is told apart by shape. The slot below the typeinfo holds offset-to-top,
-// which is zero only for a primary vtable, and the slot above holds the first
-// virtual, which lands in code (slot 0 is often a thunk or one-instruction
-// getter). The zero check also rejects the base-class field of a derived
-// typeinfo, which sits above the name pointer.
-static uintptr_t vptr_from_typeinfo(const struct mach_header_64 *mh, intptr_t slide,
-                                    uintptr_t text, size_t text_sz, uintptr_t ti) {
-    uintptr_t found = 0;
-
-    for (int s = 0; s < N_DATA_SEGS; s++) {
-        uintptr_t base;
-        size_t size;
-        if (np_find_segment(mh, slide, data_segs[s], &base, &size) != 0) continue;
-        if (size < 3 * sizeof(uintptr_t)) continue;
-
-        const uintptr_t *p = (const uintptr_t *)base;
-        size_t n = size / sizeof(uintptr_t);
-        for (size_t i = 1; i + 1 < n; i++) {
-            if (p[i] != ti) continue;
-            if (p[i - 1] != 0) continue;
-            uintptr_t fn = p[i + 1];
-            if (fn < text || fn >= text + text_sz) continue;
-            if (fn & 3) continue;
-            if (found) return 0;        // more than one primary vtable, give up
-            found = base + (i + 1) * sizeof(uintptr_t);
-        }
-    }
-    return found;
-}
-
-uintptr_t np_rtti_vptr(const struct mach_header_64 *mh, intptr_t slide,
-                       uintptr_t text_base, size_t text_size,
-                       const char *type_name) {
-    if (!mh || !type_name || !*type_name || !text_base || !text_size) return 0;
-
-    uintptr_t name = type_name_va(mh, slide, type_name);
-    if (!name) {
-        NP_WARN("rtti: no unique type name '%s'", type_name);
-        return 0;
-    }
-
-    uintptr_t found = 0;
-
-    for (int s = 0; s < N_DATA_SEGS; s++) {
-        uintptr_t base;
-        size_t size;
-        if (np_find_segment(mh, slide, data_segs[s], &base, &size) != 0) continue;
-        if (size < 2 * sizeof(uintptr_t)) continue;
-
-        const uintptr_t *p = (const uintptr_t *)base;
-        size_t n = size / sizeof(uintptr_t);
-        for (size_t i = 1; i < n; i++) {
-            if (p[i] != name) continue;
-            // The name sits at typeinfo+8, so the object starts a slot earlier.
-            uintptr_t vptr = vptr_from_typeinfo(mh, slide, text_base, text_size,
-                                                base + (i - 1) * sizeof(uintptr_t));
-            if (!vptr) continue;
-            if (found && found != vptr) {
-                NP_WARN("rtti: '%s' reaches more than one vtable", type_name);
-                return 0;
-            }
-            found = vptr;
-        }
-    }
-
-    if (!found) NP_WARN("rtti: no vtable for type name '%s'", type_name);
-    return found;
-}
 #endif // arm64 anchor walker
