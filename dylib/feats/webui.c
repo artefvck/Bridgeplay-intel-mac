@@ -8,10 +8,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifndef __x86_64__
 static inline int32_t sign_extend(uint32_t val, int bits) {
     if (val & (1u << (bits - 1))) val -= (1u << bits);
     return (int32_t)val;
 }
+#endif
 
 #define ACCESSOR_LOOKBACK 12
 
@@ -83,17 +85,51 @@ static uintptr_t g_clone[2 + VT_SLOTS];
 static size_t    g_clone_words;
 static uintptr_t g_route_flags;
 
+#ifndef __x86_64__
 static int bl_target(uint32_t insn, uintptr_t pc, uintptr_t *out) {
     if ((insn & 0xFC000000) != 0x94000000) return 0;
     int32_t imm = sign_extend(insn & 0x03FFFFFF, 26);
     *out = pc + 4 * (intptr_t)imm;
     return 1;
 }
+#endif
 
 static int in_text(uintptr_t va) {
+#if defined(__x86_64__)
+    return g_text_base && va >= g_text_base && va < g_text_end;
+#else
     return g_text_base && va >= g_text_base && va < g_text_end && (va & 3) == 0;
+#endif
 }
 
+#if defined(__x86_64__)
+// One call instruction at pc: E8 rel32 on x86_64.
+static int call_at(uintptr_t pc, uintptr_t *out) {
+    const uint8_t *p = (const uint8_t *)pc;
+    if (p[0] != 0xE8) return 0;
+    int32_t rel;
+    memcpy(&rel, p + 1, 4);
+    *out = pc + 5 + (intptr_t)rel;
+    return 1;
+}
+#endif
+
+#if defined(__x86_64__)
+// lea reg,[rip+disp32] at pc ([REX.W] 8D /r, mod 00, rm 101): the x86 form of an
+// adrp+add pair materialising an address. Returns the target, or 0.
+static uintptr_t lea_rip_at(uintptr_t pc) {
+    const uint8_t *p = (const uint8_t *)pc;
+    int i = (p[0] & 0xF8) == 0x48 ? 1 : 0;
+    if (p[i] != 0x8D) return 0;
+    uint8_t modrm = p[i + 1];
+    if ((modrm >> 6) != 0 || (modrm & 7) != 5) return 0;
+    int32_t rel;
+    memcpy(&rel, p + i + 2, 4);
+    return pc + (uintptr_t)i + 6 + (intptr_t)rel;
+}
+#endif
+
+#ifndef __x86_64__
 static uintptr_t adrp_add_target(uintptr_t pc, uint32_t first, uint32_t second) {
     if ((first & 0x9F000000) != 0x90000000) return 0;
 
@@ -106,6 +142,7 @@ static uintptr_t adrp_add_target(uintptr_t pc, uint32_t first, uint32_t second) 
 
     return page + ((second >> 10) & 0xFFF);
 }
+#endif
 
 static uintptr_t find_accessor(uintptr_t register_fn, uintptr_t text_base,
                                size_t text_size, int *out_sites) {
@@ -113,6 +150,17 @@ static uintptr_t find_accessor(uintptr_t register_fn, uintptr_t text_base,
     uintptr_t winner = 0;
     int agree = 0, disagree = 0, silent = 0;
 
+#if defined(__x86_64__)
+    for (uintptr_t pc = text_base; pc + 5 <= end; pc++) {
+        uintptr_t called;
+        if (!call_at(pc, &called) || called != register_fn)
+            continue;
+
+        uintptr_t accessor = 0;
+        for (uintptr_t back = 1; back <= 64 && back < pc - text_base; back++) {
+            if (call_at(pc - back, &accessor)) break;
+        }
+#else
     for (uintptr_t pc = text_base; pc + 4 <= end; pc += 4) {
         uintptr_t called;
         if (!bl_target(*(const uint32_t *)pc, pc, &called) || called != register_fn)
@@ -124,6 +172,7 @@ static uintptr_t find_accessor(uintptr_t register_fn, uintptr_t text_base,
             if (at < text_base) break;
             if (bl_target(*(const uint32_t *)at, at, &accessor)) break;
         }
+#endif
         if (!accessor) { silent++; continue; }
 
         if (!winner)                 { winner = accessor; agree = 1; }
@@ -160,6 +209,17 @@ static uintptr_t find_parse(uintptr_t dispatch_fn) {
     uintptr_t found = 0;
     int hits = 0;
 
+#if defined(__x86_64__)
+    // call <parse>; test al,al: the bool result tested at once, as TBZ W0,#0 does on arm64.
+    for (uintptr_t pc = dispatch_fn; pc + 7 <= dispatch_fn + FN_SPAN_MAX; pc++) {
+        uintptr_t called = 0;
+        if (!call_at(pc, &called)) continue;
+        const uint8_t *next = (const uint8_t *)(pc + 5);
+        if (next[0] != 0x84 || next[1] != 0xC0) continue;
+        found = called;
+        hits++;
+    }
+#else
     for (uintptr_t pc = dispatch_fn; pc + 8 <= dispatch_fn + FN_SPAN_MAX; pc += 4) {
         uintptr_t called = 0;
         if (!bl_target(*(const uint32_t *)pc, pc, &called)) continue;
@@ -168,6 +228,7 @@ static uintptr_t find_parse(uintptr_t dispatch_fn) {
         found = called;
         hits++;
     }
+#endif
 
     if (hits != 1) {
         NP_ERR("webui: the dispatcher tests %d of its calls a bit at a time, so "
@@ -238,8 +299,13 @@ uintptr_t np_webui_lookup_site(uintptr_t register_fn, uintptr_t dispatch_fn) {
     if (!register_fn || !dispatch_fn) return 0;
 
     uintptr_t lookup = 0;
+#if defined(__x86_64__)
+    for (uintptr_t pc = register_fn; pc + 5 <= register_fn + FN_SPAN_MAX; pc++)
+        if (call_at(pc, &lookup)) break;
+#else
     for (uintptr_t pc = register_fn; pc < register_fn + FN_SPAN_MAX; pc += 4)
         if (bl_target(*(const uint32_t *)pc, pc, &lookup)) break;
+#endif
 
     if (!lookup) {
         NP_ERR("webui: the register function at 0x%lx calls nothing, so the route "
@@ -249,6 +315,15 @@ uintptr_t np_webui_lookup_site(uintptr_t register_fn, uintptr_t dispatch_fn) {
 
     uintptr_t site = 0;
     int hits = 0;
+#if defined(__x86_64__)
+    for (uintptr_t pc = dispatch_fn; pc + 5 <= dispatch_fn + FN_SPAN_MAX; pc++) {
+        uintptr_t called;
+        if (call_at(pc, &called) && called == lookup) {
+            site = pc;
+            hits++;
+        }
+    }
+#else
     for (uintptr_t pc = dispatch_fn; pc < dispatch_fn + FN_SPAN_MAX; pc += 4) {
         uintptr_t called;
         if (bl_target(*(const uint32_t *)pc, pc, &called) && called == lookup) {
@@ -256,6 +331,7 @@ uintptr_t np_webui_lookup_site(uintptr_t register_fn, uintptr_t dispatch_fn) {
             hits++;
         }
     }
+#endif
 
     if (hits != 1) {
         NP_ERR("webui: the dispatcher at 0x%lx reaches the route lookup 0x%lx %d "
@@ -313,6 +389,7 @@ void np_webui_dump_routes(void) {
     NP_LOG("webui: %d of %d route slots named", named, bound);
 }
 
+#ifndef __x86_64__
 // The target of a branch, with `cond` set when the branch is conditional
 static uintptr_t branch_target(uint32_t insn, uintptr_t pc, int *cond) {
     int32_t imm;
@@ -333,11 +410,38 @@ static uintptr_t branch_target(uint32_t insn, uintptr_t pc, int *cond) {
 
     return pc + 4 * (intptr_t)imm;
 }
+#endif
 
 // This was painful, WIP, don't change unless you are me
 static int fn_calls(uintptr_t fn, uintptr_t target) {
     uintptr_t furthest = fn;
 
+#if defined(__x86_64__)
+    for (uintptr_t pc = fn; pc + 6 <= fn + FN_SPAN_MAX; pc++) {
+        const uint8_t *p = (const uint8_t *)pc;
+        uintptr_t called;
+        if (call_at(pc, &called) && called == target) return 1;
+
+        uintptr_t branch = 0;
+        int cond = 1;
+        if (p[0] == 0xE9) {
+            int32_t rel; memcpy(&rel, p + 1, 4);
+            branch = pc + 5 + (intptr_t)rel; cond = 0;
+        } else if (p[0] == 0xEB || (p[0] & 0xF0) == 0x70) {
+            branch = pc + 2 + (int8_t)p[1];
+        } else if (p[0] == 0x0F && (p[1] & 0xF0) == 0x80) {
+            int32_t rel; memcpy(&rel, p + 2, 4);
+            branch = pc + 6 + (intptr_t)rel;
+        }
+        if (branch) {
+            if (!cond && pc >= furthest) break;
+            if (branch > furthest) furthest = branch;
+            continue;
+        }
+        if (p[0] == 0xC3 && pc >= furthest) break;  // RET
+    }
+    return 0;
+#else
     for (uintptr_t pc = fn; pc < fn + FN_SPAN_MAX; pc += 4) {
         uint32_t insn = *(const uint32_t *)pc;
 
@@ -357,6 +461,7 @@ static int fn_calls(uintptr_t fn, uintptr_t target) {
         if (returns && pc >= furthest) break;
     }
     return 0;
+#endif
 }
 
 static int vtable_run(uintptr_t vptr) {
@@ -386,8 +491,13 @@ static int handler_slot(uintptr_t vptr, int run) {
 // The job vtable a factory installs
 static uintptr_t vtable_from_factory(uintptr_t factory, int *slot_out, int *run_out) {
     uintptr_t ctor = 0;
+#if defined(__x86_64__)
+    for (uintptr_t pc = factory; pc + 5 <= factory + FN_SPAN_MAX; pc++)
+        if (call_at(pc, &ctor)) break;
+#else
     for (uintptr_t pc = factory; pc < factory + FN_SPAN_MAX; pc += 4)
         if (bl_target(*(const uint32_t *)pc, pc, &ctor)) break;
+#endif
 
     if (!in_text(ctor)) {
         NP_DBG("webui: job factory 0x%lx calls nothing that could build the job",
@@ -395,9 +505,14 @@ static uintptr_t vtable_from_factory(uintptr_t factory, int *slot_out, int *run_
         return 0;
     }
 
+#if defined(__x86_64__)
+    for (uintptr_t pc = ctor; pc + 7 <= ctor + FN_SPAN_MAX; pc++) {
+        uintptr_t cand = lea_rip_at(pc);
+#else
     for (uintptr_t pc = ctor; pc + 8 <= ctor + FN_SPAN_MAX; pc += 4) {
         uintptr_t cand = adrp_add_target(pc, *(const uint32_t *)pc,
                                          *(const uint32_t *)(pc + 4));
+#endif
         if (!cand || cand < g_const_base + 16) continue;
         if (cand + 8 * VT_SLOTS >= g_const_end) continue;
 
@@ -557,12 +672,20 @@ static int notify_slot(uintptr_t vtable, uintptr_t task_name) {
         uintptr_t fn = *(const uintptr_t *)(vtable + 8 * (uintptr_t)slot);
         if (!in_text(fn)) continue;
 
+#if defined(__x86_64__)
+        for (uintptr_t pc = fn; pc + 7 <= fn + FN_SPAN_MAX; pc++) {
+            if (*(const uint8_t *)pc == 0xC3) break;
+            if (lea_rip_at(pc) == task_name)
+                return slot;
+        }
+#else
         for (uintptr_t pc = fn; pc + 8 <= fn + FN_SPAN_MAX; pc += 4) {
             uint32_t insn = *(const uint32_t *)pc;
-            if (insn == 0xD65F03C0) break;                    // RET
+            if (insn == 0xD65F03C0) break;
             if (adrp_add_target(pc, insn, *(const uint32_t *)(pc + 4)) == task_name)
                 return slot;
         }
+#endif
     }
     return -1;
 }
