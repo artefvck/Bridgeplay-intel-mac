@@ -193,22 +193,24 @@ struct SetupAssistantView: View {
     private var macStep: some View {
         StepHeader(step: model.step, title: "Check your Mac", detail: String(localized: "A few quick checks first."))
         SetupCard {
-            checked(0, StatusRow(title: String(localized: "Apple silicon"),
-                      value: model.appleSilicon ? SetupChecks.chipName : String(localized: "Intel Macs aren't supported."),
-                      tone: model.appleSilicon ? .ok : .bad))
+            checked(0, StatusRow(title: model.appleSilicon ? String(localized: "Apple silicon") : String(localized: "Processor"),
+                      value: SetupChecks.chipName,
+                      tone: .ok))
             SetupHairline()
             checked(1, StatusRow(title: String(localized: "macOS \(SetupChecks.minimumMacOS) or later"),
                       value: model.macOSSupported ? SetupChecks.macOSDisplay : String(localized: "\(SetupChecks.macOSDisplay). Update macOS first."),
                       tone: model.macOSSupported ? .ok : .bad))
             SetupHairline()
             checked(2, spaceRow)
-            SetupHairline()
-            checked(3, StatusRow(title: String(localized: "Rosetta 2"),
-                      value: model.rosettaInstalled ? String(localized: "Installed.") : model.rosettaNote ?? String(localized: "Asks for your Mac password."),
-                      tone: model.rosettaInstalled ? .ok : .warning,
-                      action: model.rosettaInstalled ? nil : StatusAction(
-                        label: String(localized: "Install"), isProminent: true, isEnabled: !model.isWorking
-                      ) { Task { await model.installRosetta() } }))
+            if model.appleSilicon {
+                SetupHairline()
+                checked(3, StatusRow(title: String(localized: "Rosetta 2"),
+                          value: model.rosettaInstalled ? String(localized: "Installed.") : model.rosettaNote ?? String(localized: "Asks for your Mac password."),
+                          tone: model.rosettaInstalled ? .ok : .warning,
+                          action: model.rosettaInstalled ? nil : StatusAction(
+                            label: String(localized: "Install"), isProminent: true, isEnabled: !model.isWorking
+                          ) { Task { await model.installRosetta() } }))
+            }
             if let note = SetupChecks.accessNote(model.steamAccess) {
                 SetupHairline()
                 checked(4, StatusRow(title: String(localized: "Steam"), value: note,

@@ -806,6 +806,9 @@ struct StatusView: View {
     private func winecxRows(_ snapshot: StatusSnapshot) -> some View {
         let rows = status.crossOverRows
         let tools = SupportedRunners.tools(for: snapshot.installedRunners)
+        // WineCX and the Game Porting Toolkit are Apple-silicon builds; Intel sets up the
+        // free WineHQ engine above and its DXMT renderer instead.
+        if SetupChecks.isAppleSilicon {
         let winecx = status.freeEngineState(FreeEngineWinecx.current.build)
         let releases = FreeEngineWinecx.visibleReleases(installedBuilds: Set(rows.map(\.buildID)))
         if winecx == .missing, let offer = WinecxUpgrade.offer(snapshot) {
@@ -842,6 +845,7 @@ struct StatusView: View {
                 engineRow(row, snapshot: snapshot, tools: tools)
             }
             activityRow(for: release.build)
+        }
         }
     }
 
