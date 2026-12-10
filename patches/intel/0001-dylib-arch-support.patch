@@ -1,0 +1,265 @@
+diff --git a/dylib/core/loader.c b/dylib/core/loader.c
+index 773b720..991fbcf 100644
+--- a/dylib/core/loader.c
++++ b/dylib/core/loader.c
+@@ -98,7 +98,13 @@ static void sigdb_path_for(char *buf, size_t buf_size) {
+     }
+ 
+     char dir[512];
++    // The slice running picks its database: signatures are per-arch AOBs, and the x86_64
++    // directory stays absent until an Intel Steam signature database exists.
++#if defined(__x86_64__)
++    np_support_path(dir, sizeof(dir), home, "signatures/macos.x86_64");
++#else
+     np_support_path(dir, sizeof(dir), home, "signatures/macos.arm64");
++#endif
+ 
+     if (pick_latest_sigdb(dir, buf, buf_size) == 0)
+         return;
+diff --git a/dylib/feats/compat.c b/dylib/feats/compat.c
+index 33199cc..0a181fb 100644
+--- a/dylib/feats/compat.c
++++ b/dylib/feats/compat.c
+@@ -303,6 +303,10 @@ uint32_t np_compat_enabled_off(void) {
+ static uint32_t g_windows_only_off;
+ 
+ int np_compat_probe_windows_only_off(uintptr_t get_wildcard_mapping, uintptr_t lookup) {
++#if defined(__x86_64__)
++    (void)get_wildcard_mapping; (void)lookup;
++    return 0; // scans arm64 BL sites; the windows-only table probe stays off on Intel
++#else
+     if (!get_wildcard_mapping || !lookup) return 0;
+ 
+     // The offset only exists in the code. Right before calling the lookup,
+@@ -326,6 +330,7 @@ int np_compat_probe_windows_only_off(uintptr_t get_wildcard_mapping, uintptr_t l
+     NP_WARN("np_compat_probe_windows_only_off: no table argument for 0x%lx in 0x%lx",
+             (unsigned long)lookup, (unsigned long)get_wildcard_mapping);
+     return 0;
++#endif
+ }
+ 
+ bool np_compat_is_windows_only_table(const void *compat_mgr, const void *map) {
+diff --git a/dylib/feats/usershortcuts.c b/dylib/feats/usershortcuts.c
+index af71124..308e50a 100644
+--- a/dylib/feats/usershortcuts.c
++++ b/dylib/feats/usershortcuts.c
+@@ -52,14 +52,23 @@ static _Atomic uintptr_t g_scan_missed;  // CUser the last scan came up empty on
+ // Whether a shortcut belongs to Steam Remote Play is the first field the
+ // "shortcut changed" event at the end of SetShortcutExe reads.
+ static int probe_remote(uintptr_t notify, uint32_t *off) {
++#if defined(__x86_64__)
++    (void)notify; (void)off;
++    return 0;  // the layout probes below decode arm64 only; shortcuts stay off on Intel
++#else
+     for (uintptr_t pc = notify; pc < notify + NOTIFY_SPAN; pc += 4) {
+         uint32_t rn, rt;
+         if (a64_ldr_uimm(*(const uint32_t *)pc, 1, &rn, &rt, off) && rn == 1) return 1;
+     }
+     return 0;
++#endif
+ }
+ 
+ static int probe_layout(uintptr_t set_shortcut_exe, uintptr_t text, size_t text_sz) {
++#if defined(__x86_64__)
++    (void)set_shortcut_exe; (void)text; (void)text_sz;
++    return 0;
++#else
+     if (!set_shortcut_exe) return 0;
+ 
+     layout_t l = {0};
+@@ -124,6 +133,7 @@ static int probe_layout(uintptr_t set_shortcut_exe, uintptr_t text, size_t text_
+     NP_LOG("np_usershortcuts_bind: root 0x%x nodes 0x%x stride %u key 0x%x value 0x%x "
+            "exe 0x%x remote 0x%x", l.root, l.nodes, l.stride, l.key, l.value, l.exe, l.remote);
+     return 1;
++#endif
+ }
+ 
+ int np_usershortcuts_bind(const struct mach_header_64 *mh, intptr_t slide,
+diff --git a/dylib/hooks/hook_ceg.c b/dylib/hooks/hook_ceg.c
+index 7af6243..e3ded04 100644
+--- a/dylib/hooks/hook_ceg.c
++++ b/dylib/hooks/hook_ceg.c
+@@ -39,8 +39,8 @@ void np_hooks_ceg_service_installed(void) {
+ 
+ static void instrument_RequestCustomBinary(void *address, void *ctx_) {
+     (void)address;
+-    np_arm64_ctx_t *ctx = (np_arm64_ctx_t *)ctx_;
+-    uint32_t appid = (uint32_t)ctx->general.x[1];
++    np_hook_ctx_t *ctx = (np_hook_ctx_t *)ctx_;
++    uint32_t appid = (uint32_t)NP_HOOK_ARG1(ctx);
+     np_ceg_note_tool(appid, np_compat_app_tool_dir(appid));
+ }
+ 
+@@ -91,10 +91,10 @@ static void hook_ExtractGUIDs(uint8_t *job) {
+ // CDRM::OnDRMDownloadJobFinish(this, path, appid, result), which macOS Steam doesn't log.
+ static void instrument_DRMJobFinish(void *address, void *ctx_) {
+     (void)address;
+-    np_arm64_ctx_t *ctx = (np_arm64_ctx_t *)ctx_;
+-    uint64_t path = ctx->general.x[1];
++    np_hook_ctx_t *ctx = (np_hook_ctx_t *)ctx_;
++    uint64_t path = NP_HOOK_ARG1(ctx);
+     NP_LOG("[ceg] appID %u: CEG job finished with result %u (%s)",
+-           (uint32_t)ctx->general.x[2], (uint32_t)ctx->general.x[3],
++           (uint32_t)NP_HOOK_ARG2(ctx), (uint32_t)NP_HOOK_ARG3(ctx),
+            np_plausible_addr(path) ? (const char *)path : "<no path>");
+ }
+ 
+diff --git a/dylib/hooks/hook_compat.c b/dylib/hooks/hook_compat.c
+index 2f8caed..9fd5c50 100644
+--- a/dylib/hooks/hook_compat.c
++++ b/dylib/hooks/hook_compat.c
+@@ -153,11 +153,11 @@ void np_hooks_compat_publish_originals(void) {
+ // write path.
+ static void instrument_oslist_override_gate(void *address, void *ctx_) {
+     (void)address;
+-    np_arm64_ctx_t *ctx = (np_arm64_ctx_t *)ctx_;
+-    if (ctx->general.x[0] != 0)
++    np_hook_ctx_t *ctx = (np_hook_ctx_t *)ctx_;
++    if (NP_HOOK_ARG0(ctx) != 0)
+         return;
+-    ctx->general.x[0] = 1;
+-    uint64_t tool = ctx->general.x[21];
++    NP_HOOK_ARG0(ctx) = 1;
++    uint64_t tool = NP_HOOK_TOOL_REG(ctx);
+     uint32_t appid = (tool && np_plausible_ptr(tool))
+                      ? *(uint32_t *)(tool + np_compat_tool_off(COMPAT_TOOL_APPID_OFF)) : 0;
+     NP_LOG("instrument_oslist_override_gate: appid=%u install platform forced to tool from_oslist", appid);
+@@ -173,9 +173,9 @@ static void instrument_oslist_override_gate(void *address, void *ctx_) {
+ // directory.
+ static void instrument_resolver_local_redirect(void *address, void *ctx_) {
+     (void)address;
+-    np_arm64_ctx_t *ctx = (np_arm64_ctx_t *)ctx_;
++    np_hook_ctx_t *ctx = (np_hook_ctx_t *)ctx_;
+ 
+-    uint64_t tool = ctx->general.x[0];
++    uint64_t tool = NP_HOOK_ARG0(ctx);
+     if (!tool || !np_plausible_ptr(tool))
+         return;
+ 
+diff --git a/dylib/hooks/hooks.h b/dylib/hooks/hooks.h
+index ef0bae0..b0b6ead 100644
+--- a/dylib/hooks/hooks.h
++++ b/dylib/hooks/hooks.h
+@@ -11,8 +11,32 @@ typedef enum {
+     NP_PATCH_PREHOOK = 1,   // run before the target, may rewrite registers
+ } np_patch_mode_t;
+ 
+-// Register state a prehook is handed, in Dobby's layout.
++// Register state a prehook is handed, in Dobby's layout for this arch. NP_HOOK_ARG0 is the
++// first argument register (x0 on arm64, rdi on x86_64); NP_HOOK_TOOL_REG is the
++// callee-saved slot the arm64 resolver redirect reads its tool pointer from. On x86_64 that
++// slot is compiler-chosen per site and unknown, so it reads as 0 and callers skip the lookup.
++#if defined(__x86_64__)
++typedef struct {
++    union {
++        struct { uint64_t rax, rbx, rcx, rdx, rbp, rsp, rdi, rsi, r8, r9, r10, r11, r12, r13, r14, r15; } regs;
++    } general;
++    uint64_t dummy_0, flags, ret;
++} np_x86_64_ctx_t;
++typedef np_x86_64_ctx_t np_hook_ctx_t;
++#define NP_HOOK_ARG0(ctx)  ((ctx)->general.regs.rdi)
++#define NP_HOOK_ARG1(ctx)  ((ctx)->general.regs.rsi)
++#define NP_HOOK_ARG2(ctx)  ((ctx)->general.regs.rdx)
++#define NP_HOOK_ARG3(ctx)  ((ctx)->general.regs.rcx)
++#define NP_HOOK_TOOL_REG(ctx) 0
++#else
+ typedef struct { uint64_t _d0, sp, _d1; struct { uint64_t x[29]; } general; } np_arm64_ctx_t;
++typedef np_arm64_ctx_t np_hook_ctx_t;
++#define NP_HOOK_ARG0(ctx)  ((ctx)->general.x[0])
++#define NP_HOOK_ARG1(ctx)  ((ctx)->general.x[1])
++#define NP_HOOK_ARG2(ctx)  ((ctx)->general.x[2])
++#define NP_HOOK_ARG3(ctx)  ((ctx)->general.x[3])
++#define NP_HOOK_TOOL_REG(ctx) ((ctx)->general.x[21])
++#endif
+ 
+ typedef struct {
+     const char      *label;
+diff --git a/dylib/resolver/anchor.c b/dylib/resolver/anchor.c
+index 91f09a5..ea0aeb6 100644
+--- a/dylib/resolver/anchor.c
++++ b/dylib/resolver/anchor.c
+@@ -7,6 +7,26 @@
+ 
+ #include <dlfcn.h>
+ #include <string.h>
++#if defined(__x86_64__)
++// The walker below decodes arm64 ADRP/BL and __objc_stubs strides; there is no x86_64
++// walker yet. Resolution on Intel Steam is therefore AOB-only: every signature in
++// signatures/macos.x86_64/ must carry an aob_hex, and the resolver still requires a sole
++// match at a known function start. Until that database exists the x86_64 slice registers
++// the compat tools and installs no steamclient hooks, by the loader's fail-soft design.
++uintptr_t np_locate_anchor(const struct mach_header_64 *mh, intptr_t slide,
++                            uintptr_t text_base, size_t text_size,
++                            const np_anchor_t *anchor) {
++    (void)mh; (void)slide; (void)text_base; (void)text_size; (void)anchor;
++    return 0;
++}
++
++uintptr_t np_rtti_vptr(const struct mach_header_64 *mh, intptr_t slide,
++                       uintptr_t text_base, size_t text_size,
++                       const char *type_name) {
++    (void)mh; (void)slide; (void)text_base; (void)text_size; (void)type_name;
++    return 0;
++}
++#else
+ 
+ // Default opcode filter: BLR Xn
+ #define DEFAULT_INSN      0xD63F0000u
+@@ -699,3 +719,4 @@ uintptr_t np_rtti_vptr(const struct mach_header_64 *mh, intptr_t slide,
+     if (!found) NP_WARN("rtti: no vtable for type name '%s'", type_name);
+     return found;
+ }
++#endif // arm64 anchor walker
+diff --git a/dylib/resolver/resolver.c b/dylib/resolver/resolver.c
+index 46c5268..9f70b5a 100644
+--- a/dylib/resolver/resolver.c
++++ b/dylib/resolver/resolver.c
+@@ -9,7 +9,20 @@
+ #include <stdlib.h>
+ #include <string.h>
+ 
+-// Prologue detection
++// Prologue detection. arm64 functions open with one of a few fixed-width forms; x86_64
++// (SysV, Steam is built with endbr64) opens with a byte pattern instead.
++#if defined(__x86_64__)
++int np_looks_like_prologue(uintptr_t addr) {
++    if (!addr) return 0;
++    const uint8_t *b = (const uint8_t *)(uintptr_t)addr;
++    if (b[0] == 0xF3 && b[1] == 0x0F && b[2] == 0x1E && b[3] == 0xFA) return 1; // endbr64
++    if (b[0] == 0x55) return 1;                                                // push rbp
++    if (b[0] == 0x41 && b[1] >= 0x53 && b[1] <= 0x55) return 1;                // push r11-r13
++    if (b[0] == 0x48 && b[1] == 0x83 && b[2] == 0xEC) return 1;                // sub rsp, imm8
++    if (b[0] == 0x48 && b[1] == 0x81 && b[2] == 0xEC) return 1;                // sub rsp, imm32
++    return 0;
++}
++#else
+ static const struct { uint32_t mask, val; } prologue_forms[] = {
+     { 0xFF0003FF, 0xD10003FF },  // SUB  SP, SP, #imm
+     { 0xFFC07FFF, 0xA9007BFD },  // STP  x29, x30, [SP, #off]
+@@ -29,6 +42,7 @@ int np_looks_like_prologue(uintptr_t addr) {
+     }
+     return 0;
+ }
++#endif
+ 
+ // Result accumulator
+ static void push(np_resolve_result_t *r, const char *name, uintptr_t addr) {
+@@ -150,14 +164,17 @@ static uintptr_t try_anchor(np_sig_entry_t *sig,
+ }
+ 
+ // arm64 instructions are 4-byte aligned, so a misaligned or out-of-__TEXT
+-// address cannot be a hook site.
++// address cannot be a hook site. x86_64 instructions are byte-aligned, so only
++// the __TEXT bounds apply there.
+ static int usable_code_address(const char *name, uintptr_t addr,
+                                uintptr_t text, size_t text_sz) {
++#if !defined(__x86_64__)
+     if (addr & 3u) {
+         NP_WARN("resolver: '%s' resolved to 0x%lx, not a 4-byte aligned "
+                 "instruction address; rejecting", name, (unsigned long)addr);
+         return 0;
+     }
++#endif
+     if (addr < text || addr > text + text_sz - sizeof(uint32_t)) {
+         NP_WARN("resolver: '%s' resolved to 0x%lx, outside __TEXT "
+                 "0x%lx..0x%lx; rejecting", name, (unsigned long)addr,

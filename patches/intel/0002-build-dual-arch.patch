@@ -1,0 +1,135 @@
+diff --git a/Makefile b/Makefile
+index bc5050e..a63ce94 100644
+--- a/Makefile
++++ b/Makefile
+@@ -1,5 +1,9 @@
+ CC       := clang
+-ARCH     := arm64
++# Host arch builds the primary slice; the other arch is cross-built so the shipped dylib
++# is fat either way (a real x86_64 slice for Intel Steam, a real arm64 slice for Apple
++# silicon). Override with make ARCH=arm64 (or x86_64) to flip the primary slice.
++ARCH     := $(shell uname -m)
++OTHER_ARCH := $(if $(filter arm64,$(ARCH)),x86_64,arm64)
+ MIN_VER  := 15.0
+ GLASS_SDK := 26.0
+ AVAIL    := -Werror=unguarded-availability-new
+@@ -13,13 +17,20 @@ LDFLAGS  := -arch $(ARCH) -mmacosx-version-min=$(MIN_VER) \
+ 
+ FRAMEWORKS := -framework CoreFoundation -framework CoreGraphics -framework ApplicationServices
+ 
+-DOBBY_DIR  := build/dobby
++DOBBY_DIR        := build/dobby-$(ARCH)
++DOBBY_DIR_OTHER  := build/dobby-$(OTHER_ARCH)
+ DOBBY_LIBS := $(DOBBY_DIR)/libdobby.a \
+               $(DOBBY_DIR)/builtin-plugin/SymbolResolver/libdobby_symbol_resolver.a \
+               $(DOBBY_DIR)/builtin-plugin/SymbolResolver/libmacho_ctx_kit.a \
+               $(DOBBY_DIR)/builtin-plugin/SymbolResolver/libshared_cache_ctx_kit.a \
+               $(DOBBY_DIR)/external/osbase/libosbase.a \
+               $(DOBBY_DIR)/external/logging/liblogging.a
++DOBBY_LIBS_OTHER := $(DOBBY_DIR_OTHER)/libdobby.a \
++              $(DOBBY_DIR_OTHER)/builtin-plugin/SymbolResolver/libdobby_symbol_resolver.a \
++              $(DOBBY_DIR_OTHER)/builtin-plugin/SymbolResolver/libmacho_ctx_kit.a \
++              $(DOBBY_DIR_OTHER)/builtin-plugin/SymbolResolver/libshared_cache_ctx_kit.a \
++              $(DOBBY_DIR_OTHER)/external/osbase/libosbase.a \
++              $(DOBBY_DIR_OTHER)/external/logging/liblogging.a
+ 
+ SRCS := \
+ 	dylib/core/loader.c \
+@@ -69,12 +80,20 @@ NATIVE_RUN_H  := $(GENERATED_DIR)/native_run.h
+ NATIVE_RUN_SH := $(GENERATED_DIR)/native_run.sh
+ CFLAGS += -I$(GENERATED_DIR)
+ 
+-ARM64_DYLIB := $(OUT_DIR)/notproton.arm64.dylib
+-X86_STUB    := $(OUT_DIR)/notproton.x86_64.dylib
++HOST_DYLIB  := $(OUT_DIR)/notproton.$(ARCH).dylib
++OTHER_DYLIB := $(OUT_DIR)/notproton.$(OTHER_ARCH).dylib
+ TARGET      := $(OUT_DIR)/notproton.dylib
+ 
+ OBJS := $(patsubst %.c,$(OUT_DIR)/%.o,$(SRCS))
+ DEPS := $(OBJS:.o=.d)
++OTHER_OBJS := $(patsubst %.c,$(OUT_DIR)/$(OTHER_ARCH)/%.o,$(SRCS))
++OTHER_DEPS := $(OTHER_OBJS:.o=.d)
++CFLAGS_OTHER := -arch $(OTHER_ARCH) -mmacosx-version-min=$(MIN_VER) $(AVAIL) \
++ -std=c17 -O2 -Wall -Wextra -Wno-unused-parameter \
++ -fPIC -MMD -MP \
++ -Idylib -Ivendor -Ivendor/dobby/include -I$(GENERATED_DIR)
++LDFLAGS_OTHER := -arch $(OTHER_ARCH) -mmacosx-version-min=$(MIN_VER) \
++ -dynamiclib -install_name @rpath/notproton.dylib
+ 
+ .PHONY: all clean rebuild dobby deploy dylib dylib-install sigcheck fonts fonts-install app-payload app app-zip \
+         anchorcheck callscheck rumblecheck sigdb-fixtures webpatch-fixtures peicon-fixtures ceg-check panel-behavior app-tests \
+@@ -578,17 +597,15 @@ ntdll-resolve:
+ 		echo "==> ntdll-resolve: $(CX_ROOT) not present, skipped (set CX_ROOT)"; exit 0; fi; \
+ 	python3 ntdll-patch/resolve.py "$(CX_ROOT)"
+ 
+-$(ARM64_DYLIB): $(OBJS)
++$(HOST_DYLIB): $(OBJS)
+ 	@mkdir -p $(dir $@)
+ 	$(CC) $(LDFLAGS) -o $@ $^ $(DOBBY_LIBS) $(FRAMEWORKS) -lc++
+ 
+-$(X86_STUB): dylib/stub_x86_64.c
++$(OTHER_DYLIB): $(OTHER_OBJS)
+ 	@mkdir -p $(dir $@)
+-	$(CC) -arch x86_64 -mmacosx-version-min=$(MIN_VER) $(AVAIL) \
+-		-dynamiclib -install_name @rpath/notproton.dylib \
+-		-o $@ $<
++	$(CC) $(LDFLAGS_OTHER) -o $@ $^ $(DOBBY_LIBS_OTHER) $(FRAMEWORKS) -lc++
+ 
+-$(TARGET): $(ARM64_DYLIB) $(X86_STUB)
++$(TARGET): $(HOST_DYLIB) $(OTHER_DYLIB)
+ 	lipo -create $^ -output $@
+ 	codesign -fs - $@
+ 	@echo "==> Built: $@"
+@@ -597,6 +614,10 @@ $(OUT_DIR)/%.o: %.c
+ 	@mkdir -p $(dir $@)
+ 	$(CC) $(CFLAGS) -c $< -o $@
+ 
++$(OUT_DIR)/$(OTHER_ARCH)/%.o: %.c
++	@mkdir -p $(dir $@)
++	$(CC) $(CFLAGS_OTHER) -c $< -o $@
++
+ $(RUN_SCRIPT_H): dylib/feats/compat_run.sh dylib/embed_script.py
+ 	@mkdir -p $(GENERATED_DIR)
+ 	python3 dylib/embed_script.py $< $@ RUN_SCRIPT
+@@ -615,6 +636,7 @@ $(NATIVE_RUN_H): $(NATIVE_RUN_SH) dylib/embed_script.py
+ 	python3 dylib/embed_script.py $< $@ NATIVE_RUN_SCRIPT
+ 
+ $(OUT_DIR)/dylib/feats/compat.o: $(RUN_SCRIPT_H) $(NATIVE_RUN_H)
++$(OUT_DIR)/$(OTHER_ARCH)/dylib/feats/compat.o: $(RUN_SCRIPT_H) $(NATIVE_RUN_H)
+ 
+ SUPPORT_DIR        := $(HOME)/Library/Application Support/notproton
+ OVERLAY_SHIM_SRC   := overlay-shim/overlay_shim.m
+@@ -785,14 +807,17 @@ helpers-install: $(ICONMAKER) $(APPINFO) $(OWNLAUNCH)
+ 	@echo "==> Installed: $(SUPPORT_DIR)/{iconmaker,appinfo,ownlaunch}"
+ 
+ dobby:
+-	@mkdir -p $(DOBBY_DIR)
+-	cd $(DOBBY_DIR) && cmake "$(CURDIR)/vendor/dobby" \
+-		-DCMAKE_OSX_ARCHITECTURES=arm64 \
+-		-DCMAKE_OSX_DEPLOYMENT_TARGET=$(MIN_VER) \
+-		-DDOBBY_DEBUG=OFF \
+-		-DDOBBY_GENERATE_SHARED=OFF \
+-		-G "Unix Makefiles"
+-	$(MAKE) -C $(DOBBY_DIR) -j$(shell sysctl -n hw.ncpu)
++	@for arch in $(ARCH) $(OTHER_ARCH); do \
++		dir=build/dobby-$$arch; \
++		mkdir -p $$dir || exit 1; \
++		(cd $$dir && cmake "$(CURDIR)/vendor/dobby" \
++			-DCMAKE_OSX_ARCHITECTURES=$$arch \
++			-DCMAKE_OSX_DEPLOYMENT_TARGET=$(MIN_VER) \
++			-DDOBBY_DEBUG=OFF \
++			-DDOBBY_GENERATE_SHARED=OFF \
++			-G "Unix Makefiles") || exit 1; \
++		$(MAKE) -C $$dir -j$(shell sysctl -n hw.ncpu) || exit 1; \
++	done
+ 
+ STEAM_APP    ?= $$(p=$$(defaults read com.notproton.NotProton steamAppPath 2>/dev/null); printf '%s' "$${p:-/Applications/Steam.app}")
+ DEPLOY_DST    = $(STEAM_APP)/Contents/MacOS/notproton.dylib
+@@ -967,6 +992,6 @@ clean:
+ 
+ rebuild: clean all
+ 
+--include $(DEPS)
++-include $(DEPS) $(OTHER_DEPS)
+ 
+ FORCE:
