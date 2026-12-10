@@ -73,8 +73,10 @@ jobs:
         id: dobby-cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: build/dobby
-          key: dobby-xcode-27-${{ env.DOBBY_COMMIT }}-${{ runner.arch }}
+          path: |
+            build/dobby-arm64
+            build/dobby-x86_64
+          key: dobby-xcode-27-v2-${{ env.DOBBY_COMMIT }}-${{ runner.arch }}
 
       - name: Build Dobby
         if: steps.dobby-cache.outputs.cache-hit != 'true'

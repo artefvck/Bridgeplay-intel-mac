@@ -1,5 +1,9 @@
 CC       := clang
-ARCH     := arm64
+# Host arch builds the primary slice; the other arch is cross-built so the shipped dylib
+# is fat either way (a real x86_64 slice for Intel Steam, a real arm64 slice for Apple
+# silicon). Override with make ARCH=arm64 (or x86_64) to flip the primary slice.
+ARCH     := $(shell uname -m)
+OTHER_ARCH := $(if $(filter arm64,$(ARCH)),x86_64,arm64)
 MIN_VER  := 15.0
 # The oldest macOS the product supports. mincheck holds every binary in the bundle
 # to it, MIN_VER above is only what the dylib and helpers are compiled for.
@@ -27,13 +31,20 @@ LDFLAGS  := -arch $(ARCH) -mmacosx-version-min=$(MIN_VER) \
 
 FRAMEWORKS := -framework CoreFoundation -framework CoreGraphics -framework IOKit
 
-DOBBY_DIR  := build/dobby
+DOBBY_DIR  := build/dobby-$(ARCH)
+DOBBY_DIR_OTHER := build/dobby-$(OTHER_ARCH)
 DOBBY_LIBS := $(DOBBY_DIR)/libdobby.a \
               $(DOBBY_DIR)/builtin-plugin/SymbolResolver/libdobby_symbol_resolver.a \
               $(DOBBY_DIR)/builtin-plugin/SymbolResolver/libmacho_ctx_kit.a \
               $(DOBBY_DIR)/builtin-plugin/SymbolResolver/libshared_cache_ctx_kit.a \
               $(DOBBY_DIR)/external/osbase/libosbase.a \
               $(DOBBY_DIR)/external/logging/liblogging.a
+DOBBY_LIBS_OTHER := $(DOBBY_DIR_OTHER)/libdobby.a \
+              $(DOBBY_DIR_OTHER)/builtin-plugin/SymbolResolver/libdobby_symbol_resolver.a \
+              $(DOBBY_DIR_OTHER)/builtin-plugin/SymbolResolver/libmacho_ctx_kit.a \
+              $(DOBBY_DIR_OTHER)/builtin-plugin/SymbolResolver/libshared_cache_ctx_kit.a \
+              $(DOBBY_DIR_OTHER)/external/osbase/libosbase.a \
+              $(DOBBY_DIR_OTHER)/external/logging/liblogging.a
 
 # Ed25519 verification for the pause list (vendor/ed25519/README.md).
 ED25519_SRCS := vendor/ed25519/fe.c vendor/ed25519/ge.c vendor/ed25519/sc.c \
@@ -87,12 +98,20 @@ ALERT_STRINGS_H := $(GENERATED_DIR)/alert_strings.h
 ALERT_CATALOG := app/Sources/BridgeplayApp/Resources/Localization/Localizable.xcstrings
 CFLAGS += -I$(GENERATED_DIR)
 
-ARM64_DYLIB := $(OUT_DIR)/notproton.arm64.dylib
-X86_STUB    := $(OUT_DIR)/notproton.x86_64.dylib
+HOST_DYLIB   := $(OUT_DIR)/notproton.$(ARCH).dylib
+OTHER_DYLIB  := $(OUT_DIR)/notproton.$(OTHER_ARCH).dylib
 TARGET      := $(OUT_DIR)/notproton.dylib
 
 OBJS := $(patsubst %.c,$(OUT_DIR)/%.o,$(SRCS))
 DEPS := $(OBJS:.o=.d)
+OTHER_OBJS := $(patsubst %.c,$(OUT_DIR)/$(OTHER_ARCH)/%.o,$(SRCS))
+OTHER_DEPS := $(OTHER_OBJS:.o=.d)
+CFLAGS_OTHER := -arch $(OTHER_ARCH) -mmacosx-version-min=$(MIN_VER) $(AVAIL) \
+            -std=c17 -O2 -Wall -Wextra -Wno-unused-parameter \
+            -fPIC -MMD -MP \
+            -Idylib -Ivendor -Ivendor/dobby/include -I$(GENERATED_DIR)
+LDFLAGS_OTHER := -arch $(OTHER_ARCH) -mmacosx-version-min=$(MIN_VER) \
+            -dynamiclib -install_name @rpath/notproton.dylib
 
 .PHONY: all clean rebuild dobby deploy dylib dylib-install sigcheck fonts fonts-install app-payload app app-zip \
         anchorcheck callscheck sigdb-fixtures webpatch-fixtures peicon-fixtures panel-behavior app-tests \
@@ -672,17 +691,15 @@ ntdll-resolve:
 		echo "==> ntdll-resolve: $(CX_ROOT) not present, skipped (set CX_ROOT)"; exit 0; fi; \
 	python3 ntdll-patch/resolve.py "$(CX_ROOT)"
 
-$(ARM64_DYLIB): $(OBJS) $(DOBBY_LIBS)
+$(HOST_DYLIB): $(OBJS) $(DOBBY_LIBS)
 	@mkdir -p $(dir $@)
 	$(CC) $(LDFLAGS) -o $@ $^ $(FRAMEWORKS) -lc++
 
-$(X86_STUB): dylib/stub_x86_64.c
+$(OTHER_DYLIB): $(OTHER_OBJS) $(DOBBY_LIBS_OTHER)
 	@mkdir -p $(dir $@)
-	$(CC) -arch x86_64 -mmacosx-version-min=$(MIN_VER) $(AVAIL) \
-		-dynamiclib -install_name @rpath/notproton.dylib \
-		-o $@ $<
+	$(CC) $(LDFLAGS_OTHER) -o $@ $^ $(FRAMEWORKS) -lc++
 
-$(TARGET): $(ARM64_DYLIB) $(X86_STUB)
+$(TARGET): $(HOST_DYLIB) $(OTHER_DYLIB)
 	lipo -create $^ -output $@
 	codesign -fs - $@
 	@echo "==> Built: $@"
@@ -690,6 +707,10 @@ $(TARGET): $(ARM64_DYLIB) $(X86_STUB)
 $(OUT_DIR)/%.o: %.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
+
+$(OUT_DIR)/$(OTHER_ARCH)/%.o: %.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_OTHER) -c $< -o $@
 
 $(RUN_SCRIPT_H): dylib/feats/compat_run.sh dylib/embed_script.py
 	@mkdir -p $(GENERATED_DIR)
@@ -701,6 +722,7 @@ $(ALERT_STRINGS_H): $(ALERT_CATALOG) dylib/alert_strings.py
 	python3 dylib/alert_strings.py $< $@ ALERT_STRINGS
 
 $(OUT_DIR)/dylib/feats/compat.o: $(RUN_SCRIPT_H) $(ALERT_STRINGS_H)
+$(OUT_DIR)/$(OTHER_ARCH)/dylib/feats/compat.o: $(RUN_SCRIPT_H) $(ALERT_STRINGS_H)
 
 SUPPORT_DIR        := $(HOME)/Library/Application Support/bridgeplay
 OVERLAY_SHIM_SRC   := overlay-shim/overlay_shim.m
@@ -779,13 +801,16 @@ iconmaker: $(ICONMAKER)
 
 $(ICONMAKER): helpers/iconmaker.swift helpers/iconmaker.h dylib/util/peicon.c dylib/util/peicon.h helpers/shortcuts.h helpers/shortcuts.c
 	@mkdir -p $(OUT_DIR)
-	$(CC) -c -arch $(ARCH) -mmacosx-version-min=$(MIN_VER) $(AVAIL) -std=c17 -O2 \
-		-Wall -Wextra -o $(OUT_DIR)/peicon-host.o dylib/util/peicon.c
-	$(CC) -c -arch $(ARCH) -mmacosx-version-min=$(MIN_VER) $(AVAIL) -std=c17 -O2 \
-		-Wall -Wextra -o $(OUT_DIR)/shortcuts-host.o helpers/shortcuts.c
-	swiftc -O -target $(ARCH)-apple-macos$(MIN_VER) \
-		-framework AppKit -import-objc-header helpers/iconmaker.h \
-		-o $@ helpers/iconmaker.swift $(OUT_DIR)/peicon-host.o $(OUT_DIR)/shortcuts-host.o
+	@for arch in arm64 x86_64; do \
+		$(CC) -c -arch $$arch -mmacosx-version-min=$(MIN_VER) $(AVAIL) -std=c17 -O2 \
+			-Wall -Wextra -o $(OUT_DIR)/peicon-host.$$arch.o dylib/util/peicon.c || exit 1; \
+		$(CC) -c -arch $$arch -mmacosx-version-min=$(MIN_VER) $(AVAIL) -std=c17 -O2 \
+			-Wall -Wextra -o $(OUT_DIR)/shortcuts-host.$$arch.o helpers/shortcuts.c || exit 1; \
+		swiftc -O -target $$arch-apple-macos$(MIN_VER) \
+			-framework AppKit -import-objc-header helpers/iconmaker.h \
+			-o $@.$$arch helpers/iconmaker.swift $(OUT_DIR)/peicon-host.$$arch.o $(OUT_DIR)/shortcuts-host.$$arch.o || exit 1; \
+	done
+	lipo -create $@.arm64 $@.x86_64 -output $@
 	@echo "==> Built $@"
 
 APPINFO := $(OUT_DIR)/appinfo
@@ -794,7 +819,10 @@ appinfo: $(APPINFO)
 
 $(APPINFO): helpers/appinfo.swift
 	@mkdir -p $(OUT_DIR)
-	swiftc -O -target $(ARCH)-apple-macos$(MIN_VER) -o $@ $<
+	@for arch in arm64 x86_64; do \
+		swiftc -O -target $$arch-apple-macos$(MIN_VER) -o $@.$$arch $< || exit 1; \
+	done
+	lipo -create $@.arm64 $@.x86_64 -output $@
 	@echo "==> Built $@"
 
 helpers-install: $(ICONMAKER) $(APPINFO)
@@ -803,14 +831,17 @@ helpers-install: $(ICONMAKER) $(APPINFO)
 	@echo "==> Installed: $(SUPPORT_DIR)/{iconmaker,appinfo}"
 
 dobby:
-	@mkdir -p $(DOBBY_DIR)
-	cd $(DOBBY_DIR) && cmake $(CURDIR)/vendor/dobby \
-		-DCMAKE_OSX_ARCHITECTURES=arm64 \
-		-DCMAKE_OSX_DEPLOYMENT_TARGET=$(MIN_VER) \
-		-DDOBBY_DEBUG=OFF \
-		-DDOBBY_GENERATE_SHARED=OFF \
-		-G "Unix Makefiles"
-	$(MAKE) -C $(DOBBY_DIR) -j$(shell sysctl -n hw.ncpu)
+	@for arch in $(ARCH) $(OTHER_ARCH); do \
+		dir=build/dobby-$$arch; \
+		mkdir -p $$dir || exit 1; \
+		(cd $$dir && cmake $(CURDIR)/vendor/dobby \
+			-DCMAKE_OSX_ARCHITECTURES=$$arch \
+			-DCMAKE_OSX_DEPLOYMENT_TARGET=$(MIN_VER) \
+			-DDOBBY_DEBUG=OFF \
+			-DDOBBY_GENERATE_SHARED=OFF \
+			-G "Unix Makefiles") || exit 1; \
+		$(MAKE) -C $$dir -j$(shell sysctl -n hw.ncpu) || exit 1; \
+	done
 
 STEAM_APP    ?= $$(p=$$(defaults read com.bridgeplay.Bridgeplay steamAppPath 2>/dev/null); printf '%s' "$${p:-/Applications/Steam.app}")
 DEPLOY_DST    = $(STEAM_APP)/Contents/MacOS/notproton.dylib
@@ -823,6 +854,11 @@ dylib-install: $(TARGET)
 sigdb-install:
 	@mkdir -p "$(SUPPORT_DIR)/signatures/macos.arm64"
 	cp -f signatures/macos.arm64/*.json "$(SUPPORT_DIR)/signatures/macos.arm64/"
+	@if [ -d signatures/macos.x86_64 ]; then \
+		mkdir -p "$(SUPPORT_DIR)/signatures/macos.x86_64"; \
+		cp -f signatures/macos.x86_64/*.json "$(SUPPORT_DIR)/signatures/macos.x86_64/"; \
+		echo "==> Installed: $(SUPPORT_DIR)/signatures/macos.x86_64"; \
+	fi
 	@echo "==> Installed: $(SUPPORT_DIR)/signatures/macos.arm64"
 
 LAUNCHABLE_BUNDLES := $(HOME)/Desktop/Bridgeplay.app /Applications/Bridgeplay.app
@@ -911,6 +947,10 @@ app-payload: $(TARGET) $(OVERLAY_SHIM) $(ICONMAKER) $(APPINFO)
 	cp -f $(APPINFO) "$(APP_PAYLOAD)/appinfo"
 	cp -f dylib/feats/compat_run.sh "$(APP_PAYLOAD)/run"
 	cp -f signatures/macos.arm64/*.json "$(APP_PAYLOAD)/signatures/macos.arm64/"
+	@if [ -d signatures/macos.x86_64 ]; then \
+		mkdir -p "$(APP_PAYLOAD)/signatures/macos.x86_64"; \
+		cp -f signatures/macos.x86_64/*.json "$(APP_PAYLOAD)/signatures/macos.x86_64/"; \
+	fi
 	@rm -rf "$(APP_PAYLOAD)/gamefixes" && mkdir -p "$(APP_PAYLOAD)/gamefixes"
 	@if ls gamefixes/*.conf >/dev/null 2>&1; then cp -f gamefixes/*.conf "$(APP_PAYLOAD)/gamefixes/"; fi
 	@if ls gamefixes/*.seed >/dev/null 2>&1; then cp -f gamefixes/*.seed "$(APP_PAYLOAD)/gamefixes/"; fi
@@ -1095,7 +1135,7 @@ clean:
 
 rebuild: clean all
 
--include $(DEPS)
+-include $(DEPS) $(OTHER_DEPS)
 
 FORCE:
 

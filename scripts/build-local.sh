@@ -148,13 +148,23 @@ if [ "$(git -C vendor/dobby rev-parse HEAD)" != "$DOBBY_COMMIT" ]; then
 	git -C vendor/dobby checkout -q "$DOBBY_COMMIT"
 fi
 
-dobby_stamp=build/dobby/.notproton-commit
-if [ -f build/dobby/libdobby.a ] && [ "$(cat "$dobby_stamp" 2>/dev/null)" = "$DOBBY_COMMIT" ]; then
-	echo "==> [dobby] build/dobby is current for $DOBBY_COMMIT, skipped"
+# make dobby builds both arch slices under build/dobby-<arch>; the stamp lives in each.
+host_arch=$(uname -m)
+other_arch=arm64; [ "$host_arch" = arm64 ] && other_arch=x86_64
+dobby_current() {
+	for arch in "$host_arch" "$other_arch"; do
+		[ -f "build/dobby-$arch/libdobby.a" ] || return 1
+		[ "$(cat "build/dobby-$arch/.notproton-commit" 2>/dev/null)" = "$DOBBY_COMMIT" ] || return 1
+	done
+}
+if dobby_current; then
+	echo "==> [dobby] build/dobby-$host_arch and build/dobby-$other_arch are current for $DOBBY_COMMIT, skipped"
 else
-	rm -rf build/dobby
+	rm -rf build/dobby build/dobby-arm64 build/dobby-x86_64
 	phase dobby make dobby
-	echo "$DOBBY_COMMIT" >"$dobby_stamp"
+	for arch in "$host_arch" "$other_arch"; do
+		echo "$DOBBY_COMMIT" >"build/dobby-$arch/.notproton-commit"
+	done
 fi
 
 # --- dylib, shim, helpers ----------------------------------------------------------
