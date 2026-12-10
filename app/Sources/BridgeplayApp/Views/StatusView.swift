@@ -733,6 +733,9 @@ struct StatusView: View {
                 ) { Task { await status.installFreeEngine() } }
             )
         }
+        // WineCX and the Game Porting Toolkit are Apple-silicon builds; Intel sets up the
+        // free WineHQ engine above and its DXMT renderer instead.
+        if SetupChecks.isAppleSilicon {
         let winecx = status.freeEngineState(FreeEngineWinecx.current.build)
         if winecx == .missing, let offer = WinecxUpgrade.offer(snapshot) {
             // An older release is set up: it keeps running until this one is laid out.
@@ -794,6 +797,7 @@ struct StatusView: View {
                     isEnabled: status.canInstall
                 ) { Task { await status.rescanGameportingToolkit() } }
             )
+        }
         }
         ForEach(freeEngines) { row in
             engineRow(row, snapshot: snapshot, tools: tools)
