@@ -9,7 +9,20 @@
 #include <stdlib.h>
 #include <string.h>
 
-// Prologue detection
+// Prologue detection. arm64 functions open with one of a few fixed-width forms; x86_64
+// (SysV, Steam is built with endbr64) opens with a byte pattern instead.
+#if defined(__x86_64__)
+int np_looks_like_prologue(uintptr_t addr) {
+    if (!addr) return 0;
+    const uint8_t *b = (const uint8_t *)(uintptr_t)addr;
+    if (b[0] == 0xF3 && b[1] == 0x0F && b[2] == 0x1E && b[3] == 0xFA) return 1; // endbr64
+    if (b[0] == 0x55) return 1;                                                // push rbp
+    if (b[0] == 0x41 && b[1] >= 0x53 && b[1] <= 0x55) return 1;                // push r11-r13
+    if (b[0] == 0x48 && b[1] == 0x83 && b[2] == 0xEC) return 1;                // sub rsp, imm8
+    if (b[0] == 0x48 && b[1] == 0x81 && b[2] == 0xEC) return 1;                // sub rsp, imm32
+    return 0;
+}
+#else
 static const struct { uint32_t mask, val; } prologue_forms[] = {
     { 0xFF0003FF, 0xD10003FF },  // SUB  SP, SP, #imm
     { 0xFFC07FFF, 0xA9007BFD },  // STP  x29, x30, [SP, #off]
@@ -29,6 +42,7 @@ int np_looks_like_prologue(uintptr_t addr) {
     }
     return 0;
 }
+#endif
 
 // Result accumulator
 static void push(np_resolve_result_t *r, const char *name, uintptr_t addr) {
@@ -157,14 +171,17 @@ static uintptr_t try_anchor(np_sig_entry_t *sig,
 }
 
 // arm64 instructions are 4-byte aligned, so a misaligned or out-of-__TEXT
-// address cannot be a hook site.
+// address cannot be a hook site. x86_64 instructions are byte-aligned, so only
+// the __TEXT bounds apply there.
 static int usable_code_address(const char *name, uintptr_t addr,
                                uintptr_t text, size_t text_sz) {
+#if !defined(__x86_64__)
     if (addr & 3u) {
         NP_WARN("resolver: '%s' resolved to 0x%lx, not a 4-byte aligned "
                 "instruction address; rejecting", name, (unsigned long)addr);
         return 0;
     }
+#endif
     if (addr < text || addr > text + text_sz - sizeof(uint32_t)) {
         NP_WARN("resolver: '%s' resolved to 0x%lx, outside __TEXT "
                 "0x%lx..0x%lx; rejecting", name, (unsigned long)addr,

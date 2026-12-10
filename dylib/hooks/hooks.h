@@ -11,8 +11,26 @@ typedef enum {
     NP_PATCH_PREHOOK = 1,   // run before the target, may rewrite registers
 } np_patch_mode_t;
 
-// Register state a prehook is handed, in Dobby's layout.
+// Register state a prehook is handed, in Dobby's layout for this arch. NP_HOOK_ARG0 is the
+// first argument register (x0 on arm64, rdi on x86_64); NP_HOOK_TOOL_REG is the
+// callee-saved slot the arm64 resolver redirect reads its tool pointer from. On x86_64 that
+// slot is compiler-chosen per site and unknown, so it reads as 0 and callers skip the lookup.
+#if defined(__x86_64__)
+typedef struct {
+    union {
+        struct { uint64_t rax, rbx, rcx, rdx, rbp, rsp, rdi, rsi, r8, r9, r10, r11, r12, r13, r14, r15; } regs;
+    } general;
+    uint64_t dummy_0, flags, ret;
+} np_x86_64_ctx_t;
+typedef np_x86_64_ctx_t np_hook_ctx_t;
+#define NP_HOOK_ARG0(ctx)  ((ctx)->general.regs.rdi)
+#define NP_HOOK_TOOL_REG(ctx) 0
+#else
 typedef struct { uint64_t _d0, sp, _d1; struct { uint64_t x[29]; } general; } np_arm64_ctx_t;
+typedef np_arm64_ctx_t np_hook_ctx_t;
+#define NP_HOOK_ARG0(ctx)  ((ctx)->general.x[0])
+#define NP_HOOK_TOOL_REG(ctx) ((ctx)->general.x[21])
+#endif
 
 typedef struct {
     const char      *label;
