@@ -67,12 +67,21 @@ enum InstallPayload {
         if !files.fileExists(atPath: run.path(percentEncoded: false)) { missing.append("run") }
         if (builtAt ?? 0) <= 0 { missing.append("build-time") }
 
-        let signatureDir = root.appending(path: "signatures/macos.arm64")
-        let signatures = ((try? files.contentsOfDirectory(
-            at: signatureDir, includingPropertiesForKeys: nil
-        )) ?? []).filter { $0.pathExtension == "json" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
-
-        if signatures.isEmpty { missing.append("signatures/macos.arm64/*.json") }
+        // The host arch's database when the payload carries one. On Intel no x86_64
+        // database ships yet, so the list stays empty: install proceeds and the dylib
+        // leaves its steamclient hooks off rather than guessing an address.
+        let arm64Dir = root.appending(path: "signatures/macos.arm64")
+        let hostDir = root.appending(path: "signatures/\(SupportPaths.signatureArch)")
+        func jsons(in dir: URL) -> [URL] {
+            ((try? files.contentsOfDirectory(
+                at: dir, includingPropertiesForKeys: nil
+            )) ?? []).filter { $0.pathExtension == "json" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        }
+        var signatures = jsons(in: hostDir)
+        if signatures.isEmpty && SetupChecks.isAppleSilicon {
+            signatures = jsons(in: arm64Dir)
+            missing.append("signatures/macos.arm64/*.json")
+        }
 
         let fontsRoot = root.appending(path: "fonts")
         let fonts = (files.subpaths(atPath: fontsRoot.path(percentEncoded: false)) ?? [])
