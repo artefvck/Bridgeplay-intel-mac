@@ -905,19 +905,32 @@ WINE_BUILD := scratch/wine-build-dual
 
 WINE_BUILD_ARM64 := scratch/wine-build-arm64
 
+# The arm64 unix half is only built on an arm64 host: an x86_64 host cannot
+# cross-configure Wine for aarch64 (configure demands --with-wine-tools).
+BRIDGE_UNIX_ARM64 :=
+PAYLOAD_SIGN_ARM64 :=
+ifeq ($(ARCH),arm64)
+BRIDGE_UNIX_ARM64 := $(WINE_BUILD_ARM64)/dlls/lsteamclient/lsteamclient.so:aarch64-unix-lsteamclient.so
+PAYLOAD_SIGN_ARM64 := bridge/aarch64-unix-lsteamclient.so:com.bridgeplay.lsteamclient
+endif
+
 BRIDGE_FILES := \
 	$(WINE_BUILD)/programs/steam.exe/x86_64-windows/steam.exe:steam.exe \
 	$(WINE_BUILD)/dlls/lsteamclient/x86_64-windows/lsteamclient.dll:x86_64-windows-lsteamclient.dll \
 	$(WINE_BUILD)/dlls/lsteamclient/lsteamclient.so:x86_64-unix-lsteamclient.so \
-	$(WINE_BUILD_ARM64)/dlls/lsteamclient/lsteamclient.so:aarch64-unix-lsteamclient.so \
+	$(BRIDGE_UNIX_ARM64) \
 	$(WINE_BUILD)/dlls/lsteamclient/i386-windows/lsteamclient.dll:i386-windows-lsteamclient.dll
 
 bridge:
 	bridge/setup-wine-tree.sh
+ifeq ($(ARCH),arm64)
 	WINE_BUILD="$(CURDIR)/$(WINE_BUILD_ARM64)" HOST=aarch64-apple-darwin \
 		HOST_CC="clang -arch arm64" HOST_CXX="clang++ -arch arm64" bridge/setup-wine-tree.sh
+endif
 	lsteamclient/build.sh
+ifeq ($(ARCH),arm64)
 	UNIX_ARCH=arm64 WINE_BUILD="$(CURDIR)/$(WINE_BUILD_ARM64)" lsteamclient/build.sh --unix
+endif
 	steam-shim/build.sh
 	@echo "==> Built the bridge, now run: $(MAKE) app-payload"
 
@@ -987,7 +1000,7 @@ PAYLOAD_SIGN_IDS := \
 	iconmaker:com.bridgeplay.iconmaker \
 	appinfo:com.bridgeplay.appinfo \
 	bridge/x86_64-unix-lsteamclient.so:com.bridgeplay.lsteamclient \
-	bridge/aarch64-unix-lsteamclient.so:com.bridgeplay.lsteamclient
+	$(PAYLOAD_SIGN_ARM64)
 
 # The icon name must match CFBundleIconFile/CFBundleIconName in app/Info.plist.
 ICON_NAME := Bridgeplay
