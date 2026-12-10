@@ -24,12 +24,20 @@ typedef struct {
 } np_x86_64_ctx_t;
 typedef np_x86_64_ctx_t np_hook_ctx_t;
 #define NP_HOOK_ARG0(ctx)  ((ctx)->general.regs.rdi)
+#define NP_HOOK_ARG1(ctx)  ((ctx)->general.regs.rsi)
+#define NP_HOOK_ARG2(ctx)  ((ctx)->general.regs.rdx)
+#define NP_HOOK_ARG3(ctx)  ((ctx)->general.regs.rcx)
 #define NP_HOOK_TOOL_REG(ctx) 0
+#define NP_HOOK_RETVAL(ctx) ((ctx)->general.regs.rax)
 #else
 typedef struct { uint64_t _d0, sp, _d1; struct { uint64_t x[29]; } general; } np_arm64_ctx_t;
 typedef np_arm64_ctx_t np_hook_ctx_t;
 #define NP_HOOK_ARG0(ctx)  ((ctx)->general.x[0])
+#define NP_HOOK_ARG1(ctx)  ((ctx)->general.x[1])
+#define NP_HOOK_ARG2(ctx)  ((ctx)->general.x[2])
+#define NP_HOOK_ARG3(ctx)  ((ctx)->general.x[3])
 #define NP_HOOK_TOOL_REG(ctx) ((ctx)->general.x[21])
+#define NP_HOOK_RETVAL(ctx) ((ctx)->general.x[0])
 #endif
 
 typedef struct {

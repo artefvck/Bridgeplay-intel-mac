@@ -197,15 +197,16 @@ void np_hooks_compat_publish_originals(void) {
 }
 
 // Proton converts is only for Linux, so the oslist match fails on macOS and the
-// app shows "Install on Windows". Forcing the first argument non-zero takes the from_oslist
-// write path. The appid read needs the tool pointer in a known register, which only the
-// arm64 site has; on x86_64 the gate is still forced, without the appid in the log.
+// app shows "Install on Windows". Forcing the tool pointer (the call result in
+// x0/rax at the gate) non-zero takes the from_oslist write path. The appid read
+// needs the tool pointer in a known register, which only the arm64 site has; on
+// x86_64 the gate is still forced, without the appid in the log.
 static void instrument_oslist_override_gate(void *address, void *ctx_) {
     (void)address;
     np_hook_ctx_t *ctx = (np_hook_ctx_t *)ctx_;
-    if (NP_HOOK_ARG0(ctx) != 0)
+    if (NP_HOOK_RETVAL(ctx) != 0)
         return;
-    NP_HOOK_ARG0(ctx) = 1;
+    NP_HOOK_RETVAL(ctx) = 1;
 #if defined(__arm64__)
     uint64_t tool = NP_HOOK_TOOL_REG(ctx);
     uint32_t appid = (tool && np_plausible_ptr(tool) && np_compat_layout_known())
@@ -227,7 +228,9 @@ static void instrument_resolver_local_redirect(void *address, void *ctx_) {
     (void)address;
     np_hook_ctx_t *ctx = (np_hook_ctx_t *)ctx_;
 
-    uint64_t tool = NP_HOOK_ARG0(ctx);
+    // At the gate the tool pointer is the preceding call's result: x0 on arm64,
+    // rax on x86_64 (NP_HOOK_RETVAL is x0 on arm64, so this reads the same there).
+    uint64_t tool = NP_HOOK_RETVAL(ctx);
     if (!tool || !np_plausible_ptr(tool))
         return;
     if (!np_compat_layout_known()) {
