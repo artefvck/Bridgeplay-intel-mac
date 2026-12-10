@@ -651,7 +651,9 @@ int np_webui_register_route(const char *name, uintptr_t request_vptr,
     };
 
     int rc = ((np_register_fn)g_register_fn)(g_registry, record);
-    if (rc != 1) {
+    // The client reports success in the low byte (setge bl on x86_64 leaves the
+    // registry address in the upper bits of eax); bit 0 is the verdict on both arches.
+    if ((rc & 1) != 1) {
         NP_ERR("webui: the client refused to serve %s (rc=%d)", name, rc);
         return 0;
     }
@@ -732,5 +734,5 @@ int np_webui_notify(const char *name, uintptr_t message) {
     uintptr_t send = *(const uintptr_t *)(vtable + 8 * (uintptr_t)g_notify_slot);
     if (!in_text(send)) return 0;
 
-    return ((np_notify_fn)send)(transport, name, message) == 1;
+    return (((np_notify_fn)send)(transport, name, message) & 1) == 1;
 }

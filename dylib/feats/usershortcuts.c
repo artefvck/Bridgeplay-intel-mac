@@ -51,10 +51,74 @@ static _Atomic uintptr_t g_scan_missed;  // CUser the last scan came up empty on
 
 // Whether a shortcut belongs to Steam Remote Play is the first field the
 // "shortcut changed" event at the end of SetShortcutExe reads.
+#if defined(__x86_64__)
+// Minimal ModRM/SIB decoding for the shapes the x86_64 walk reads: a plain
+// [reg+disp] operand or a [base+index+disp] tree-node operand (scale 0).
+struct x86m {
+    int rex, reg, base, index, disp, len, sib;
+};
+
+static int x86_dec(const uint8_t *p, const uint8_t *end, uint8_t op, struct x86m *m) {
+    const uint8_t *q = p;
+    int rex = 0;
+    if (q < end && (*q & 0xF0) == 0x40) rex = *q++;
+    if (q >= end || *q != op) return 0;
+    q++;
+    if (q >= end) return 0;
+    uint8_t modrm = *q++;
+    int mod = modrm >> 6;
+    if (mod == 3) return 0;
+    int rm = modrm & 7;
+    m->sib = (rm == 4);
+    m->index = -1;
+    if (m->sib) {
+        if (q >= end) return 0;
+        uint8_t sib = *q++;
+        if ((sib >> 6) != 0) return 0;  // scale 0 only: the index is unscaled here
+        m->index = ((sib >> 3) & 7) | ((rex & 2) ? 8 : 0);
+        m->base  = (sib & 7) | ((rex & 1) ? 8 : 0);
+        if (mod == 0 && (sib & 7) == 5) return 0;  // disp32, no base
+    } else {
+        if (mod == 0 && rm == 5) return 0;  // RIP-relative
+        m->base = rm | ((rex & 1) ? 8 : 0);
+    }
+    int32_t disp = 0;
+    if (mod == 1) {
+        if (q >= end) return 0;
+        disp = (int8_t)*q++;
+    } else if (mod == 2) {
+        if (q + 4 > end) return 0;
+        memcpy(&disp, q, 4);
+        q += 4;
+    }
+    m->rex   = rex;
+    m->reg   = ((modrm >> 3) & 7) | ((rex & 4) ? 8 : 0);
+    m->disp  = disp;
+    m->len   = (int)(q - p);
+    return 1;
+}
+#endif
+
+// Whether a shortcut belongs to Steam Remote Play is the first field the
+// "shortcut changed" event at the end of SetShortcutExe reads.
 static int probe_remote(uintptr_t notify, uint32_t *off) {
 #if defined(__x86_64__)
-    (void)notify; (void)off;
-    return 0;  // the layout probes below decode arm64 only; shortcuts stay off on Intel
+    // cmp qword ptr [rsi+#off],0: REX.W 83 /7, base rsi, imm8 0.
+    const uint8_t *p = (const uint8_t *)notify;
+    for (int i = 0; i + 4 <= NOTIFY_SPAN; i++) {
+        const uint8_t *q = p + i;
+        if ((q[0] & 0xF8) != 0x48 || (q[0] & 1) || q[1] != 0x83) continue;
+        uint8_t modrm = q[2];
+        if (((modrm >> 3) & 7) != 7 || (modrm & 7) != 6) continue;
+        int mod = modrm >> 6;
+        if (mod == 1 && q[4] == 0) { *off = (uint32_t)(int8_t)q[3]; return 1; }
+        if (mod == 2) {
+            int32_t d;
+            memcpy(&d, q + 3, 4);
+            if (q[7] == 0) { *off = (uint32_t)d; return 1; }
+        }
+    }
+    return 0;
 #else
     for (uintptr_t pc = notify; pc < notify + NOTIFY_SPAN; pc += 4) {
         uint32_t rn, rt;
@@ -63,11 +127,107 @@ static int probe_remote(uintptr_t notify, uint32_t *off) {
     return 0;
 #endif
 }
+#if defined(__x86_64__)
+static int probe_layout_x86(uintptr_t fn, uintptr_t text, size_t text_sz) {
+    if (!fn) return 0;
+    const uint8_t *p = (const uint8_t *)fn;
+    const uint8_t *end = p + PROBE_SPAN;
+    layout_t l = {0};
+    int this_alias = -1, idx = NO_REG, nodes_reg = NO_REG, value_reg = NO_REG;
+    int have_root = 0, have_key = 0, have_exe = 0;
+    uintptr_t notify = 0, last_call = 0;
+    const uint8_t *pending = NULL;
+
+    for (const uint8_t *q = p; q < end; q++) {
+        struct x86m m;
+        // mov reg,rdi parks `this` (REX.W 89 /r, mod 3, reg field is rdi).
+        if (this_alias < 0 && (*q & 0xF8) == 0x48 && q + 3 <= end && q[1] == 0x89 &&
+            (q[2] >> 6) == 3 && ((q[2] >> 3) & 7) == 7) {
+            int dst = (q[2] & 7) | ((*q & 1) ? 8 : 0);
+            if (dst != 7) this_alias = dst;
+            continue;
+        }
+        if (!have_root && x86_dec(q, end, 0x8B, &m) && !(m.rex & 8) && !m.sib &&
+            (m.base == 7 || m.base == this_alias)) {
+            l.root = (uint32_t)m.disp;
+            idx = m.reg;
+            have_root = 1;
+        } else if (nodes_reg == NO_REG && x86_dec(q, end, 0x8B, &m) && (m.rex & 8) && !m.sib &&
+                   (m.base == 7 || m.base == this_alias)) {
+            l.nodes = (uint32_t)m.disp;
+            nodes_reg = m.reg;
+        } else if (l.stride == 0 && idx != NO_REG && (*q & 0xF8) == 0x48 &&
+                   q + 4 <= end && q[1] == 0xC1 && (q[2] >> 6) == 3 &&
+                   ((q[2] >> 3) & 7) == 4 &&
+                   ((q[2] & 7) | ((*q & 1) ? 8 : 0)) == idx && q[3] < 7) {
+            l.stride = 1u << q[3];  // shl idx,log2(stride)
+        } else if (nodes_reg != NO_REG && !have_key &&
+                   (x86_dec(q, end, 0x8B, &m) || x86_dec(q, end, 0x3B, &m) || x86_dec(q, end, 0x39, &m)) &&
+                   m.sib && m.base == nodes_reg && m.index == idx) {
+            l.key = (uint32_t)m.disp;
+            have_key = 1;
+        } else if (nodes_reg != NO_REG && value_reg == NO_REG &&
+                   x86_dec(q, end, 0x8B, &m) && (m.rex & 8) &&
+                   m.sib && m.base == nodes_reg && m.index == idx) {
+            l.value = (uint32_t)m.disp;
+            value_reg = m.reg;
+        } else if (value_reg != NO_REG && !have_exe &&
+                   x86_dec(q, end, 0x8D, &m) && (m.rex & 8) && m.reg == 7 && !m.sib &&
+                   m.base == value_reg) {
+            l.exe = (uint32_t)m.disp;
+            have_exe = 1;
+        } else if (have_exe && pending && q > pending + 16) {
+            pending = NULL;
+        }
+        if (have_exe && !notify) {
+            // The changed-event call takes the shortcut in rsi: mov rsi,value_reg
+            // then E8. Fallback: the last call before `mov edi,1`.
+            if ((*q & 0xF8) == 0x48 && q + 3 <= end && q[1] == 0x89 && (q[2] >> 6) == 3 &&
+                ((((q[2] >> 3) & 7) | ((*q & 4) ? 8 : 0)) == value_reg) &&
+                ((q[2] & 7) | ((*q & 1) ? 8 : 0)) == 6)
+                pending = q;
+            else if (*q == 0xE8 && q + 5 <= end) {
+                int32_t rel;
+                memcpy(&rel, q + 1, 4);
+                if (pending) { notify = (uintptr_t)(q + 5) + (intptr_t)rel; break; }
+                last_call = (uintptr_t)(q + 5) + (intptr_t)rel;
+            } else if (*q == 0xBF && q + 5 <= end && q[1] == 1 && q[2] == 0 && q[3] == 0 && q[4] == 0) {
+                notify = last_call;
+                break;
+            }
+        }
+    }
+
+    if (notify < text || notify + NOTIFY_SPAN > text + text_sz)
+        notify = 0;
+    if (!have_root || !have_key || !have_exe || !notify || !probe_remote(notify, &l.remote)) {
+        NP_WARN("np_usershortcuts_bind: 0x%lx does not read like SetShortcutExe "
+                "(root %d key %d exe %d notify 0x%lx)", (unsigned long)fn,
+                have_root, have_key, have_exe, (unsigned long)notify);
+        return 0;
+    }
+    if (l.stride < 16 || l.stride > 64 || l.key + 4 > l.stride || l.value + 8 > l.stride) {
+        NP_ERR("np_usershortcuts_bind: node stride %u key 0x%x value 0x%x do not fit "
+               "a tree node", l.stride, l.key, l.value);
+        return 0;
+    }
+    if (l.exe + 8 > SHORTCUT_SPAN || l.remote + 8 > SHORTCUT_SPAN) {
+        NP_ERR("np_usershortcuts_bind: exe 0x%x remote 0x%x lie past a shortcut",
+               l.exe, l.remote);
+        return 0;
+    }
+
+    g_layout = l;
+    g_have_layout = 1;
+    NP_LOG("np_usershortcuts_bind: root 0x%x nodes 0x%x stride %u key 0x%x value 0x%x "
+           "exe 0x%x remote 0x%x", l.root, l.nodes, l.stride, l.key, l.value, l.exe, l.remote);
+    return 1;
+}
+#endif
 
 static int probe_layout(uintptr_t set_shortcut_exe, uintptr_t text, size_t text_sz) {
 #if defined(__x86_64__)
-    (void)set_shortcut_exe; (void)text; (void)text_sz;
-    return 0;
+    return probe_layout_x86(set_shortcut_exe, text, text_sz);
 #else
     if (!set_shortcut_exe) return 0;
 
