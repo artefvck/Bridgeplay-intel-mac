@@ -11,8 +11,9 @@
 // The walker below decodes arm64 ADRP/BL and __objc_stubs strides; there is no x86_64
 // walker yet. Resolution on Intel Steam is therefore AOB-only: every signature in
 // signatures/macos.x86_64/ must carry an aob_hex, and the resolver still requires a sole
-// match at a known function start. Until that database exists the x86_64 slice registers
-// the compat tools and installs no steamclient hooks, by the loader's fail-soft design.
+// match at a known function start. The x86_64 database (build 1794536281) resolves all
+// 24 signatures by pattern; a future Steam build needs a new file there, and until one
+// exists that slice's loader fail-soft keeps its steamclient hooks off.
 uintptr_t np_locate_anchor(const struct mach_header_64 *mh, intptr_t slide,
                             uintptr_t text_base, size_t text_size,
                             const np_anchor_t *anchor) {
