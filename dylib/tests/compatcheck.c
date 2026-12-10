@@ -510,6 +510,118 @@ static void oslist_cases(void) {
     check(np_compat_probe_tool_layout(build_gate(0x68, 0x60), build_oslist(0x80, 0x78)) == 1,
           "the oslist pair is read by offset rather than by load order");
 }
+#if defined(__x86_64__)
+// x86_64 fixtures: byte sequences copied from the shapes the probes decode in the Intel
+// client (ResolveCompatToolForApp's gate, YldRegisterTool's prologue, BIsEnabled, the
+// switch getter and GetWildcardMapping's lookup call), with the offsets under test.
+static uint8_t xbytes[512];
+static int xdummy_fn(void) { return 0; }
+
+static uintptr_t build_xgate(uint32_t appid_off, uint32_t install_off) {
+    memset(xbytes, 0x90, sizeof xbytes);
+    uint8_t *p = xbytes + 32;
+    p[0] = 0x8B; p[1] = 0x70; p[2] = (uint8_t)appid_off;   // mov esi,[rax+appid]
+    p[3] = 0x85; p[4] = 0xF6;                               // test esi,esi
+    p[5] = 0x0F; p[6] = 0x84;                               // je rel32 (to the install load)
+    memcpy(p + 7, &(uint32_t){0}, 4);
+    p[11] = 0x48; p[12] = 0x8B; p[13] = 0x40; p[14] = (uint8_t)install_off;  // mov rax,[rax+install]
+    return (uintptr_t)p;
+}
+
+static uintptr_t build_xyld(uint32_t name_off, uint32_t appid_off) {
+    memset(xbytes, 0x90, sizeof xbytes);
+    uint8_t *p = xbytes;
+    p[0] = 0x49; p[1] = 0x89; p[2] = 0xF6;                       // mov r14,rsi (park the tool)
+    p[3] = 0x49; p[4] = 0x8B; p[5] = 0x56; p[6] = (uint8_t)name_off;   // mov rdx,[r14+name]
+    p[7] = 0x48; p[8] = 0x85; p[9] = 0xD2;                       // test rdx,rdx
+    p[10] = 0x49; p[11] = 0x0F; p[12] = 0x44; p[13] = 0xD4;      // cmove rdx,r12 (default name)
+    p[14] = 0x41; p[15] = 0x8B; p[16] = 0x4E; p[17] = (uint8_t)appid_off;  // mov ecx,[r14+appid]
+    return (uintptr_t)p;
+}
+
+static void x86_probe_cases(void) {
+    g_tool_shift = 0;
+    check(np_compat_probe_tool_layout(build_xgate(0x60, 0x58), 0) == 1,
+          "x86: the reference layout probes clean");
+    check(g_tool_shift == 0, "x86: the reference layout reports no shift");
+
+    g_tool_shift = 0;
+    check(np_compat_probe_tool_layout(build_xgate(0x68, 0x60), 0) == 1,
+          "x86: a client that grew the entry by 8 probes clean");
+    check(np_compat_tool_off(COMPAT_TOOL_APPID_OFF) == 0x68, "x86: appid follows the shift");
+    check(np_compat_tool_off(COMPAT_TOOL_INSTALL_OFF) == 0x60, "x86: install follows the shift");
+    check(np_compat_tool_stride() == COMPAT_TOOL_STRIDE + 8, "x86: the entry widens by what it moved");
+
+    g_tool_shift = 8;
+    check(np_compat_probe_tool_layout(build_xgate(0x68, 0x58), 0) == 0,
+          "x86: appid and install disagreeing about the shift is refused");
+    check(g_tool_shift == 8, "x86: a refused probe leaves the shift alone");
+    check(np_compat_probe_tool_layout(0, 0) == 0, "x86: no gate is refused");
+
+    g_head_shift = 0;
+    check(np_compat_probe_tool_head(build_xyld(0x40, 0x68), (uintptr_t)(xbytes + sizeof xbytes)) == 1,
+          "x86: the stable prologue probes clean");
+    check(g_head_shift == 0 && g_head_appid_off == 0x68,
+          "x86: a name at the reference offset reports no head shift");
+    check(np_compat_probe_tool_head(build_xyld(0x48, 0x68), (uintptr_t)(xbytes + sizeof xbytes)) == 1,
+          "x86: the beta prologue probes clean");
+    check(g_head_shift == 8, "x86: a name 8 further in reports the head shift");
+
+    g_tool_shift = 0;
+    check(np_compat_probe_tool_layout(build_xgate(0x68, 0x60), 0) == 1 &&
+          np_compat_probe_tool_head(build_xyld(0x48, 0x68), (uintptr_t)(xbytes + sizeof xbytes)) == 1 &&
+          np_compat_layout_known() == 1, "x86: head and tail agreeing confirm the layout");
+
+    // Enabled flag: parked in rbx, cmp byte [rbx+disp32],1.
+    g_enabled_off = COMPAT_MANAGER_ENABLED_OFF;
+    memset(xbytes, 0x90, sizeof xbytes);
+    uint8_t *p = xbytes;
+    p[0] = 0x48; p[1] = 0x89; p[2] = 0xFB;                                // mov rbx,rdi
+    p[3] = 0x80; p[4] = 0xBB; memcpy(p + 5, &(uint32_t){0x810}, 4); p[9] = 0x01;  // cmp byte [rbx+0x810],1
+    check(np_compat_probe_enabled_off((uintptr_t)p) == 1, "x86: the enabled flag probes clean");
+    check(np_compat_enabled_off() == 0x810, "x86: the probed flag offset is what gets reported");
+
+    g_enabled_off = COMPAT_MANAGER_ENABLED_OFF;
+    memcpy(p + 5, &(uint32_t){0x20}, 4);
+    check(np_compat_probe_enabled_off((uintptr_t)p) == 0,
+          "x86: a byte read too early in the object is not taken for the flag");
+    check(np_compat_enabled_off() == COMPAT_MANAGER_ENABLED_OFF,
+          "x86: a refused flag probe leaves the baseline in place");
+
+    // Switch getter: push rbp; mov rbp,rsp; mov al,[rdi+0x810]; pop rbp; ret.
+    g_enabled_off = 0x810;
+    g_enabled_probed = 1;
+    uint8_t getter[] = { 0x55, 0x48, 0x89, 0xE5, 0x8A, 0x87, 0x10, 0x08, 0x00, 0x00, 0x5D, 0xC3 };
+    check(np_compat_is_flag_getter((const uint32_t *)getter), "x86: mov al,[rdi+flag] frame form is the switch getter");
+    uint8_t getter_zx[] = { 0x0F, 0xB6, 0x87, 0x10, 0x08, 0x00, 0x00, 0xC3 };
+    check(np_compat_is_flag_getter((const uint32_t *)getter_zx), "x86: movzx eax,byte [rdi+flag]; RET is the switch getter");
+    uint8_t getter_other[] = { 0x8A, 0x87, 0x00, 0x08, 0x00, 0x00, 0xC3 };
+    check(!np_compat_is_flag_getter((const uint32_t *)getter_other), "x86: a getter of another byte is refused");
+    uint8_t getter_noret[] = { 0x8A, 0x87, 0x10, 0x08, 0x00, 0x00, 0x90 };
+    check(!np_compat_is_flag_getter((const uint32_t *)getter_noret), "x86: a longer body is refused");
+
+    const uintptr_t text = 0x100000;
+    const size_t text_size = 0x10000;
+    const uint64_t method = text + 0x200, info = 0x900000;
+    uint64_t vt[] = { 0x5, 0, info, text + 0x10, text + 0x20, text + 0x30, method, text + 0x40, 0 };
+    check(np_compat_vtable_slot0(vt, sizeof vt / sizeof *vt, method, text, text_size) == 3,
+          "x86: slot 0 follows the offset-to-top and the type info");
+
+    // Windows-only table: lea rdi,[r15+0x698] right before the lookup call.
+    memset(xbytes, 0x90, sizeof xbytes);
+    p = xbytes;
+    p[0] = 0x49; p[1] = 0x8D; p[2] = 0xBF; memcpy(p + 3, &(uint32_t){0x698}, 4);  // lea rdi,[r15+0x698]
+    p[7] = 0xE8;
+    int32_t rel = (int32_t)((uintptr_t)(void *)xdummy_fn - (uintptr_t)(p + 12));
+    memcpy(p + 8, &rel, 4);
+    g_windows_only_off = 0;
+    check(np_compat_probe_windows_only_off((uintptr_t)p, (uintptr_t)(void *)xdummy_fn) == 1,
+          "x86: the lookup call in GetWildcardMapping gives up its table");
+    check(g_windows_only_off == 0x698, "x86: the table is the call's first argument");
+    check(np_compat_is_windows_only_table(xbytes, xbytes + 0x698), "x86: the table matches manager+0x698");
+    g_windows_only_off = 0;
+}
+#endif
 
 static void enabled_cases(void) {
     g_enabled_off = COMPAT_MANAGER_ENABLED_OFF;
@@ -1282,6 +1394,29 @@ static void platform_cases(void) {
     g_enabled_off = 0x810;
     np_compat_set_valid_platforms_fn((uintptr_t)stub_app_platforms);
 
+#if defined(__x86_64__)
+    // mov byte [rdi+disp32],1 at byte 9: C6 /0, imm8 1.
+    static uint8_t logon_bytes[32];
+    uint8_t store[7] = { 0xC6, 0x87, 0x11, 0x08, 0x00, 0x00, 0x01 };
+    memset(logon_bytes, 0x90, sizeof logon_bytes);
+    memcpy(logon_bytes + 9, store, sizeof store);
+    memcpy(logon_bytes + 11, &(uint32_t){0x20}, 4);
+    np_compat_set_platform_fns((uintptr_t)stub_check, (uintptr_t)stub_set_override,
+                               (uintptr_t)logon_bytes);
+    reset_platform_state();
+    np_compat_note_app(platform_mgr, 1);
+    check(g_platform_queued == 0, "x86: a logon flag store too early in the object turns the catch-up off");
+    logon_bytes[15] = 0x00;
+    check(probe_logon_flag((uintptr_t)logon_bytes) == 0, "x86: a store of zero is not the logon flag");
+    logon_bytes[15] = 0x01;
+    logon_bytes[10] = 0x83;  // [rbx+disp32]: base is not rdi
+    check(probe_logon_flag((uintptr_t)logon_bytes) == 0, "x86: a store through another register is not it");
+    logon_bytes[10] = 0x87;
+    memcpy(logon_bytes + 11, &(uint32_t){0x811}, 4);
+    np_compat_set_platform_fns((uintptr_t)stub_check, (uintptr_t)stub_set_override,
+                               (uintptr_t)logon_bytes);
+    check(g_logon_flag_off == 0x811, "x86: the logon flag is read from the job's first store");
+#else
     for (int i = 0; i < CODE_WORDS; i++) code[i] = NOP;
     code[0] = 0xA9BE4FF4u;                          // stp x20, x19, [sp, #-0x20]!
     code[1] = 0x52800028u;                          // mov w8, #1
@@ -1301,6 +1436,7 @@ static void platform_cases(void) {
     np_compat_set_platform_fns((uintptr_t)stub_check, (uintptr_t)stub_set_override,
                                (uintptr_t)code);
     check(g_logon_flag_off == 0x811, "the logon flag is read from the job's first store");
+#endif
     np_compat_set_platform_fns((uintptr_t)stub_check, (uintptr_t)stub_set_override,
                                (uintptr_t)stub_launch_logon);
     g_logon_flag_off = 0x811;
@@ -1372,11 +1508,15 @@ static void platform_cases(void) {
 int main(void) {
     confirm_layout();   // the reference layout, unless a case says otherwise
     concurrent_fallback_cases();
+#if defined(__x86_64__)
+    x86_probe_cases();
+#else
     probe_cases();
     head_cases();
     oslist_cases();
     enabled_cases();
     switch_getter_cases();
+#endif
     manager_cases();
     registration_cases();
     tool_list_cases();
@@ -1384,8 +1524,10 @@ int main(void) {
     stale_tool_cases();
     installed_fn_cases();
     platform_cases();
+#ifndef __x86_64__  // the shortcuts layout probe has no x86_64 form yet
     shortcut_probe_cases();
     shortcut_exe_cases();
+#endif
 
     if (failures) {
         printf("==> compat: %d check(s) failed\n", failures);

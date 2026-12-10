@@ -105,6 +105,63 @@ static int     g_tail_probed;
 // appid the tail probe found, which ties the head probe to an independent reading.
 static uint32_t g_head_appid_off;
 
+#if defined(__x86_64__)
+// Minimal ModRM decoding for the shapes the probes look for: an instruction through a
+// base register with an 8/32-bit displacement. SIB and RIP-relative forms are rejected;
+// every field these probes read is a plain [reg+disp].
+struct x86_mem {
+    int reg;    // register field, REX.R applied
+    int base;   // rm field, REX.B applied
+    int32_t disp;
+    int len;
+    int rex;
+};
+
+static int x86_mem_op(const uint8_t *p, const uint8_t *end, uint8_t want_op,
+                      struct x86_mem *out) {
+    const uint8_t *q = p;
+    int rex = 0;
+    if (q < end && (*q & 0xF0) == 0x40) rex = *q++;
+    if (q >= end || *q != want_op) return 0;
+    q++;
+    if (q >= end) return 0;
+    uint8_t modrm = *q++;
+    int mod = modrm >> 6;
+    if (mod == 3 || mod == 0) return 0;
+    int rm = modrm & 7;
+    if (rm == 4) return 0;  // SIB
+    int32_t disp = 0;
+    if (mod == 1) {
+        if (q >= end) return 0;
+        disp = (int8_t)*q++;
+    } else {
+        if (q + 4 > end) return 0;
+        memcpy(&disp, q, 4);
+        q += 4;
+    }
+    out->reg  = ((modrm >> 3) & 7) | ((rex & 4) ? 8 : 0);
+    out->base = rm | ((rex & 1) ? 8 : 0);
+    out->disp = disp;
+    out->len  = (int)(q - p);
+    out->rex  = rex;
+    return 1;
+}
+
+// First `mov dst, src` (REX.W 89 /r, mod 3, reg field == src with REX.R clear) in
+// [p, end). Returns the destination register, or -1. The compiler parks `this` or the
+// tool argument this way before the first call that would clobber it.
+static int x86_parked_from(const uint8_t *p, const uint8_t *end, int src) {
+    for (; p + 3 <= end; p++) {
+        if ((*p & 0xF8) != 0x48) continue;  // REX.W set, REX.R clear
+        if (p[1] != 0x89) continue;
+        uint8_t modrm = p[2];
+        if ((modrm >> 6) != 3 || ((modrm >> 3) & 7) != src) continue;
+        int dst = (modrm & 7) | ((*p & 1) ? 8 : 0);
+        if (dst != src) return dst;
+    }
+    return -1;
+}
+#else
 // LDR Wt,[X0,#imm]. Writes the byte offset and destination register.
 static int ldr32_from_x0(uint32_t w, uint32_t *off, uint32_t *rt) {
     if ((w & 0xFFC003E0u) != 0xB9400000u) return 0;
@@ -173,6 +230,7 @@ static int probe_oslist_offsets(uintptr_t oslist_gate, uint32_t base,
     *from_off = seen[0] > seen[1] ? seen[1] : seen[0];
     return 2;
 }
+#endif
 
 // Bound the walk by the function and cap total work across branch paths.
 #define TOOL_HEAD_WINDOW 0x200
@@ -187,6 +245,7 @@ struct head_hit {
 #define RD(w) ((w) & 0x1Fu)
 #define RN(w) (((w) >> 5) & 0x1Fu)
 
+#ifndef __x86_64__
 // After the name load. The client null-checks the name and swaps in a default string
 // (CMP then CSEL on the loaded register), which is what marks the load as the name
 // rather than some other pointer-sized field; the appid is the next 32-bit load
@@ -328,6 +387,76 @@ static int head_walk(uintptr_t start, uintptr_t end, uintptr_t pc, uint32_t alia
         return 1;
     }
 }
+#endif  // !__x86_64__: arm64 head walkers above
+
+#if defined(__x86_64__)
+// x86_64 form of the head walk: the tool pointer arrives in rsi and is parked in a
+// callee-saved register, the name is the first 64-bit load through it, null-checked
+// (test + cmove to a default string), and the appid is the next 32-bit load through
+// the same base. Patterns are matched in that order; anything else ends the probe.
+static int x86_head_probe(uintptr_t start, uintptr_t end, struct head_hit *hit) {
+    const uint8_t *p = (const uint8_t *)start;
+    const uint8_t *e = (const uint8_t *)end;
+    const uint8_t *park_at = NULL;
+    int base = -1;
+    for (const uint8_t *q = p; q + 3 <= e && q < p + 0x40; q++) {
+        if ((*q & 0xF8) != 0x48 || q[1] != 0x89) continue;
+        uint8_t modrm = q[2];
+        if ((modrm >> 6) != 3 || ((modrm >> 3) & 7) != 6) continue;
+        int dst = (modrm & 7) | ((*q & 1) ? 8 : 0);
+        if (dst != 6) { base = dst; park_at = q; break; }
+    }
+    if (base < 0) return 0;
+
+    struct x86_mem m;
+    const uint8_t *at = NULL;
+    int name_reg = -1;
+    for (const uint8_t *q = park_at + 3; q < e; q++) {
+        if (x86_mem_op(q, e, 0x8B, &m) && (m.rex & 8) && m.base == base && m.reg != base) {
+            at = q;
+            name_reg = m.reg;
+            hit->name_off = (uint32_t)m.disp;
+            break;
+        }
+    }
+    if (!at) return 0;
+    const uint8_t *q = at + m.len;
+
+    // test name_reg, name_reg: REX.W 85 /r with both fields naming it.
+    int checked = 0;
+    for (const uint8_t *r = q; r + 3 <= e && r < q + 16; r++) {
+        if ((*r & 0xF8) != 0x48 || r[1] != 0x85) continue;
+        uint8_t modrm = r[2];
+        int reg = ((modrm >> 3) & 7) | ((*r & 4) ? 8 : 0);
+        int rm  = (modrm & 7) | ((*r & 1) ? 8 : 0);
+        if ((modrm >> 6) == 3 && reg == name_reg && rm == name_reg) { checked = 1; q = r + 3; break; }
+    }
+    if (!checked) return 0;
+
+    // cmove name_reg, other: [REX.W] 0F 44 /r, dest field names it.
+    int swapped = 0;
+    for (const uint8_t *r = q; r + 4 <= e && r < q + 16; r++) {
+        const uint8_t *w = r;
+        int rex = 0;
+        if ((*w & 0xF0) == 0x40) rex = *w++;
+        if (w + 3 > e || w[0] != 0x0F || w[1] != 0x44) continue;
+        uint8_t modrm = w[2];
+        if ((modrm >> 6) != 3) continue;
+        int dst = ((modrm >> 3) & 7) | ((rex & 4) ? 8 : 0);
+        int src = (modrm & 7) | ((rex & 1) ? 8 : 0);
+        if (dst == name_reg && src != name_reg) { swapped = 1; q = w + 3; break; }
+    }
+    if (!swapped) return 0;
+
+    for (const uint8_t *r = q; r < e && r < q + 24; r++) {
+        if (x86_mem_op(r, e, 0x8B, &m) && !(m.rex & 8) && m.base == base) {
+            hit->appid_off = (uint32_t)m.disp;
+            return 1;
+        }
+    }
+    return 0;
+}
+#endif
 
 int np_compat_probe_tool_head(uintptr_t yld_register_tool, uintptr_t end) {
     g_head_probed = 0;
@@ -335,11 +464,18 @@ int np_compat_probe_tool_head(uintptr_t yld_register_tool, uintptr_t end) {
     if (end - yld_register_tool > TOOL_HEAD_WINDOW)
         end = yld_register_tool + TOOL_HEAD_WINDOW;
 
-    // YldRegisterTool(manager, tool) parks the tool pointer from x1 before its first
-    // call, then reads the name through it and the appid right after.
-    int budget = TOOL_HEAD_BUDGET;
+    // YldRegisterTool(manager, tool) parks the tool pointer from its second argument
+    // (x1 on arm64, rsi on x86_64) before its first call, then reads the name through
+    // it and the appid right after.
     struct head_hit hit;
-    if (!head_walk(yld_register_tool, end, yld_register_tool, REG_BIT(1), &budget, &hit)) {
+    int found;
+#if defined(__x86_64__)
+    found = x86_head_probe(yld_register_tool, end, &hit);
+#else
+    int budget = TOOL_HEAD_BUDGET;
+    found = head_walk(yld_register_tool, end, yld_register_tool, REG_BIT(1), &budget, &hit);
+#endif
+    if (!found) {
         NP_ERR("np_compat_probe_tool_head: no unambiguous name load through the tool "
                "argument in YldRegisterTool at 0x%lx", (unsigned long)yld_register_tool);
         return 0;
@@ -370,6 +506,60 @@ int np_compat_probe_tool_layout(uintptr_t appid_gate, uintptr_t oslist_gate) {
     g_tail_probed = 0;
     if (!appid_gate) return 0;
 
+#if defined(__x86_64__)
+    // The gate is the load itself: mov r32,[reg+disp], then test dest,dest + je to the
+    // local path, whose first 64-bit load is the install dir.
+    const uint8_t *gp = (const uint8_t *)appid_gate;
+    struct x86_mem m;
+    uint32_t appid_off;
+    if (!x86_mem_op(gp, gp + 16, 0x8B, &m) || (m.rex & 8)) {
+        NP_WARN("np_compat_probe_tool_layout: 0x%lx is not the appid load",
+                (unsigned long)appid_gate);
+        return 0;
+    }
+    appid_off = (uint32_t)m.disp;
+    const uint8_t *q = gp + m.len;
+    uintptr_t local_path = 0;
+    for (const uint8_t *r = q; r + 3 <= q + 16; r++) {
+        const uint8_t *w = r;
+        int rex = 0;
+        if ((*w & 0xF0) == 0x40) rex = *w++;
+        if (w + 2 > q + 16 || w[0] != 0x85) continue;
+        uint8_t modrm = w[1];
+        int reg = ((modrm >> 3) & 7) | ((rex & 4) ? 8 : 0);
+        int rm  = (modrm & 7) | ((rex & 1) ? 8 : 0);
+        if ((modrm >> 6) != 3 || reg != m.reg || rm != m.reg) continue;
+        const uint8_t *j = w + 2;
+        if (j + 2 <= q + 16 && j[0] == 0x74) {
+            local_path = (uintptr_t)(j + 2) + (int8_t)j[1];
+        } else if (j + 6 <= q + 16 && j[0] == 0x0F && j[1] == 0x84) {
+            int32_t rel;
+            memcpy(&rel, j + 2, 4);
+            local_path = (uintptr_t)(j + 6) + (intptr_t)rel;
+        }
+        if (local_path) break;
+    }
+    if (!local_path) {
+        NP_WARN("np_compat_probe_tool_layout: no appid branch after 0x%lx",
+                (unsigned long)appid_gate);
+        return 0;
+    }
+    uint32_t install_off = 0;
+    {
+        const uint8_t *lp = (const uint8_t *)local_path;
+        for (const uint8_t *r = lp; r < lp + 0x20; r++) {
+            struct x86_mem lm;
+            if (x86_mem_op(r, lp + 0x20, 0x8B, &lm) && (lm.rex & 8)) {
+                install_off = (uint32_t)lm.disp;
+                break;
+            }
+        }
+    }
+    if (!install_off) {
+        NP_WARN("np_compat_probe_tool_layout: no install load at 0x%lx", local_path);
+        return 0;
+    }
+#else
     uint32_t appid_off, rt;
     if (!ldr32_from_x0(*(const uint32_t *)appid_gate, &appid_off, &rt)) {
         NP_WARN("np_compat_probe_tool_layout: 0x%lx is not the appid load",
@@ -395,6 +585,7 @@ int np_compat_probe_tool_layout(uintptr_t appid_gate, uintptr_t oslist_gate) {
                 (unsigned long)local_path);
         return 0;
     }
+#endif
 
     int32_t by_appid   = (int32_t)appid_off   - COMPAT_TOOL_APPID_OFF;
     int32_t by_install = (int32_t)install_off - COMPAT_TOOL_INSTALL_OFF;
@@ -405,6 +596,7 @@ int np_compat_probe_tool_layout(uintptr_t appid_gate, uintptr_t oslist_gate) {
         return 0;
     }
 
+#ifndef __x86_64__
     // COMPAT_TOOL_TO_OSLIST_OFF is the highest field written into a registration,
     // so agreement there means the shift holds across every field in use rather
     // than only the two it was read from.
@@ -421,6 +613,7 @@ int np_compat_probe_tool_layout(uintptr_t appid_gate, uintptr_t oslist_gate) {
         NP_DBG("np_compat_probe_tool_layout: oslist offsets 0x%x/0x%x agree on %+d",
                from_off, to_off, by_appid);
     }
+#endif  // !__x86_64__
 
     g_tool_shift = by_appid;
     g_tail_probed = 1;
@@ -442,6 +635,35 @@ static int g_enabled_probed;
 int np_compat_probe_enabled_off(uintptr_t bis_enabled) {
     if (!bis_enabled) return 0;
 
+#if defined(__x86_64__)
+    // this arrives in rdi and is parked in a callee-saved register before the profiling
+    // call clobbers it, so the flag is tested through that register: the first
+    // cmp/test byte [parked+disp], imm8 is the flag, ahead of any other byte read.
+    const uint8_t *p = (const uint8_t *)bis_enabled;
+    int base = x86_parked_from(p, p + 0x40, 7);
+    if (base < 0) {
+        NP_WARN("np_compat_probe_enabled_off: this is never parked in a register "
+                "at 0x%lx", (unsigned long)bis_enabled);
+        return 0;
+    }
+    uint32_t off = 0;
+    int found = 0;
+    for (const uint8_t *q = p; q < p + 0x80 && !found; q++) {
+        struct x86_mem m;
+        if (x86_mem_op(q, p + 0x80, 0x80, &m) && m.reg == 7 && m.base == base) {
+            off = (uint32_t)m.disp;
+            found = 1;
+        } else if (x86_mem_op(q, p + 0x80, 0xF6, &m) && m.reg == 0 && m.base == base) {
+            off = (uint32_t)m.disp;
+            found = 1;
+        }
+    }
+    if (!found) {
+        NP_WARN("np_compat_probe_enabled_off: no flag test through r%d at 0x%lx",
+                base, (unsigned long)bis_enabled);
+        return 0;
+    }
+#else
     // this arrives in X0 and is parked in a callee-saved register before the
     // profiling call clobbers it, so the flag is read through that register.
     uint32_t base = 0;
@@ -467,6 +689,7 @@ int np_compat_probe_enabled_off(uintptr_t bis_enabled) {
                 base, (unsigned long)bis_enabled);
         return 0;
     }
+#endif
 
     // A tiny offset would mean the match landed on some unrelated early byte
     // read rather than on the flag, which sits far into the object.
@@ -510,8 +733,36 @@ long np_compat_vtable_slot0(const uint64_t *words, size_t count, uint64_t method
 
 int np_compat_is_flag_getter(const uint32_t *code) {
 #if defined(__x86_64__)
-    (void)code;
-    return 0;  // arm64 LDRB+RET shape; no x86_64 form is probed yet
+    if (!g_enabled_probed || !code) return 0;
+    // The getter body is a single byte load of the flag into al/eax/rax followed by
+    // RET, optionally wrapped in a frame (push rbp; mov rbp,rsp ... pop rbp): mov al
+    // (8A /r), or movzx eax/rax,byte (0F B6 /r), each [rdi+#off].
+    const uint8_t *b = (const uint8_t *)code;
+    if (b[0] == 0x55 && b[1] == 0x48 && b[2] == 0x89 && b[3] == 0xE5) b += 4;
+    int rex = 0;
+    if ((*b & 0xF0) == 0x40) rex = *b++;
+    if (rex & 4) return 0;  // REX.R: destination is not eax
+    int oplen;
+    if (b[0] == 0x0F && b[1] == 0xB6) oplen = 2;
+    else if (b[0] == 0x8A) oplen = 1;
+    else return 0;
+    uint8_t modrm = b[oplen];
+    if (((modrm >> 3) & 7) != 0) return 0;  // destination field is eax
+    if ((modrm & 7) != 7 || (rex & 1)) return 0;  // base is rdi
+    const uint8_t *disp_at = b + oplen + 1;
+    int mod = modrm >> 6;
+    uint32_t disp;
+    const uint8_t *tail;
+    if (mod == 1) { disp = (uint32_t)(int8_t)disp_at[0]; tail = disp_at + 1; }
+    else if (mod == 2) {
+        int32_t d32;
+        memcpy(&d32, disp_at, 4);
+        disp = (uint32_t)d32;
+        tail = disp_at + 4;
+    } else return 0;
+    if (disp != g_enabled_off) return 0;
+    if (*tail == 0x5D) tail++;  // pop rbp
+    return *tail == 0xC3;
 #else
     if (!g_enabled_probed || !code) return 0;
     // LDRB W0,[X0,#off] then RET
@@ -523,8 +774,44 @@ static uint32_t g_windows_only_off;
 
 int np_compat_probe_windows_only_off(uintptr_t get_wildcard_mapping, uintptr_t lookup) {
 #if defined(__x86_64__)
-    (void)get_wildcard_mapping; (void)lookup;
-    return 0;  // scans arm64 BL sites; the windows-only table probe stays off on Intel
+    if (!get_wildcard_mapping || !lookup) return 0;
+    // The x86_64 form of the arm64 shape below: an E8 call to the lookup, with
+    // lea rdi,[manager+off] (or add rdi,imm) forming its first argument just before.
+    const uint8_t *p = (const uint8_t *)get_wildcard_mapping;
+    const uint8_t *e = p + 0x200;
+    for (const uint8_t *q = p; q + 5 <= e; q++) {
+        if (q[0] != 0xE8) continue;
+        int32_t rel;
+        memcpy(&rel, q + 1, 4);
+        if ((uintptr_t)(q + 5) + (intptr_t)rel != lookup) continue;
+        for (const uint8_t *r = q > p + 16 ? q - 16 : p; r < q; r++) {
+            struct x86_mem m;
+            if (x86_mem_op(r, q, 0x8D, &m) && (m.rex & 8) && m.reg == 7) {
+                g_windows_only_off = (uint32_t)m.disp;
+                NP_LOG("np_compat_probe_windows_only_off: windows-only table at 0x%x",
+                       g_windows_only_off);
+                return 1;
+            }
+            if (r + 4 <= q && (r[0] & 0xF8) == 0x48 && r[1] == 0x83 && r[2] == 0xC7) {
+                g_windows_only_off = (uint32_t)(int8_t)r[3];
+                NP_LOG("np_compat_probe_windows_only_off: windows-only table at 0x%x",
+                       g_windows_only_off);
+                return 1;
+            }
+            if (r + 7 <= q && (r[0] & 0xF8) == 0x48 && r[1] == 0x81 && r[2] == 0xC7) {
+                int32_t imm;
+                memcpy(&imm, r + 3, 4);
+                g_windows_only_off = (uint32_t)imm;
+                NP_LOG("np_compat_probe_windows_only_off: windows-only table at 0x%x",
+                       g_windows_only_off);
+                return 1;
+            }
+        }
+        break;
+    }
+    NP_WARN("np_compat_probe_windows_only_off: no table argument for 0x%lx in 0x%lx",
+            (unsigned long)lookup, (unsigned long)get_wildcard_mapping);
+    return 0;
 #else
     if (!get_wildcard_mapping || !lookup) return 0;
 
@@ -995,6 +1282,17 @@ static uint32_t g_logon_flag_off;
 
 // LaunchLogOnCompatProcessingJob opens with a store of 1 into the flag that says it ran.
 static uint32_t probe_logon_flag(uintptr_t launch_logon) {
+#if defined(__x86_64__)
+    // mov byte ptr [rdi+#off], 1 early in the body: C6 /0 with imm8 == 1, base rdi.
+    const uint8_t *p = (const uint8_t *)launch_logon;
+    for (const uint8_t *q = p; q < p + 0x20; q++) {
+        struct x86_mem m;
+        if (!x86_mem_op(q, p + 0x20, 0xC6, &m) || m.reg != 0 || m.base != 7) continue;
+        if (q[m.len] != 1) continue;
+        return m.disp >= 0x100 ? (uint32_t)m.disp : 0;
+    }
+    return 0;
+#else
     for (uintptr_t pc = launch_logon; pc < launch_logon + 0x20; pc += 4) {
         uint32_t w = *(const uint32_t *)pc;
         // STRB Wt,[X0,#imm], not of WZR
@@ -1004,6 +1302,7 @@ static uint32_t probe_logon_flag(uintptr_t launch_logon) {
         }
     }
     return 0;
+#endif
 }
 
 void np_compat_set_platform_fns(uintptr_t check_platform, uintptr_t set_override,
