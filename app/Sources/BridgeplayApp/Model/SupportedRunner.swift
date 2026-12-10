@@ -266,7 +266,7 @@ enum SupportedRunners {
                 .i386Windows: "88f9a1d16dd7127100eab902156390ec2a5ec67770cfddd3fd3f1237c9965309",
             ],
             tools: [
-                CompatTool(name: "bridgeplay-proton-winehq", flavor: .rosetta, display: "WineHQ 11.15 - Rosetta"),
+                CompatTool(name: "bridgeplay-proton-winehq", flavor: .rosetta, display: SetupChecks.isAppleSilicon ? "WineHQ 11.15 - Rosetta" : "WineHQ 11.15 - x86_64"),
             ],
             isFree: true
         ),

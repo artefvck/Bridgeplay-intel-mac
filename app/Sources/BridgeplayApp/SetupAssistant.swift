@@ -163,7 +163,8 @@ final class SetupAssistant {
         meter.clear()
     }
 
-    var macReady: Bool { appleSilicon && macOSSupported && rosettaInstalled && hasSpace }
+    // Rosetta runs the x86_64 Wine halves on Apple silicon; an Intel Mac runs them natively.
+    var macReady: Bool { macOSSupported && hasSpace && (!appleSilicon || rosettaInstalled) }
     var hasSpace: Bool { (freeBytes ?? .max) >= SetupChecks.requiredBytes }
 
     // True when there is room; otherwise the reason is shown and nothing is downloaded.
@@ -202,11 +203,19 @@ final class SetupAssistant {
         default: false
         }
         return !(deployed && (snapshot.currentFreeEngines.contains(FreeEngineWinecx.current.build)
+            || snapshot.currentFreeEngines.contains(FreeEngine.current.build)
             || !snapshot.installedRunners.isEmpty))
     }
 
     func advance() {
-        guard let next = Step(rawValue: step.rawValue + 1) else { return }
+        // The Graphics step adds Apple's toolkit for WineCX/D3DMetal, which is Apple
+        // silicon only; an Intel Mac goes straight from Mac to Steam.
+        let next: Step? = if step == .mac, !appleSilicon {
+            .steam
+        } else {
+            Step(rawValue: step.rawValue + 1)
+        }
+        guard let next else { return }
         message = nil
         step = next
         if step == .steam {
@@ -217,7 +226,12 @@ final class SetupAssistant {
     }
 
     func back() {
-        guard step != .finish || !isWorking, let previous = Step(rawValue: step.rawValue - 1) else { return }
+        let previous: Step? = if step == .steam, !appleSilicon {
+            .mac
+        } else {
+            Step(rawValue: step.rawValue - 1)
+        }
+        guard step != .finish || !isWorking, let previous else { return }
         message = nil
         step = previous
     }
@@ -529,7 +543,13 @@ final class SetupAssistant {
 
         set("engine", .running)
         runs = status.runsStarted
-        await status.installWinecxEngine()
+        // WineCX and its D3DMetal toolkit are Apple-silicon builds; Intel gets the free
+        // WineHQ engine, whose x86_64 Wine runs natively there.
+        if appleSilicon {
+            await status.installWinecxEngine()
+        } else {
+            await status.installFreeEngine()
+        }
         if status.runsStarted == runs {
             set("engine", .failed(Self.anotherTask))
             return
@@ -543,7 +563,10 @@ final class SetupAssistant {
         set("default", .running)
         // Quitting Steam and the config.vdf write stay off the main actor.
         do {
-            if let tool = FreeEngineWinecx.current.runner.tools.first?.name {
+            let tool = appleSilicon
+                ? FreeEngineWinecx.current.runner.tools.first?.name
+                : SupportedRunner.build(id: FreeEngine.current.build)?.tools.first?.name
+            if let tool {
                 try await Task.detached(priority: .userInitiated) { try Self.makeDefault(tool) }.value
             }
             set("default", .done)

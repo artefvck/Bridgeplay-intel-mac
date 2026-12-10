@@ -65,8 +65,13 @@ enum SupportPaths {
     // Where Remove Everything moves the user's own overrides, outside the folder it deletes.
     static var keptGamefixes: URL { applicationSupport.appending(path: "\(supportDirName)-gamefixes") }
 
+    // The dylib slice running in Steam picks its database by arch (macos.x86_64 on Intel);
+    // the folder is absent there until an Intel signature database ships, and the loader
+    // then installs no steamclient hooks rather than guessing an address.
+    static var signatureArch: String { SetupChecks.isAppleSilicon ? "macos.arm64" : "macos.x86_64" }
+
     static var signatures: URL {
-        support.appending(path: "signatures/macos.arm64")
+        support.appending(path: "signatures/\(signatureArch)")
     }
 
     static var fonts: URL { support.appending(path: "fonts") }

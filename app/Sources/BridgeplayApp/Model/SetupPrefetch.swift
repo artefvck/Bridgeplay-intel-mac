@@ -26,12 +26,24 @@ enum SetupPrefetch {
         valveCache: URL = SupportPaths.packageDownloads,
         kept: URL = SupportPaths.steamRestore
     ) -> [Pinned] {
-        var files = [
-            Pinned(file: release.archive, sha256: release.sha256, bases: release.bases,
-                   into: engineCache ?? FreeEngineWinecx.downloads(for: release), step: FreeEngineWinecx.step, source: "GitHub"),
-            Pinned(file: release.renderer.archive, sha256: release.renderer.sha256, bases: release.renderer.bases,
-                   into: rendererCache, step: FreeEngineWinecx.step, source: "GitHub"),
-        ]
+        // Intel sets up the free WineHQ engine, not WineCX (Apple-silicon builds only), so
+        // the prefetch pulls that archive and its DXMT renderer instead.
+        var files: [Pinned]
+        if SetupChecks.isAppleSilicon {
+            files = [
+                Pinned(file: release.archive, sha256: release.sha256, bases: release.bases,
+                       into: engineCache ?? FreeEngineWinecx.downloads(for: release), step: FreeEngineWinecx.step, source: "GitHub"),
+                Pinned(file: release.renderer.archive, sha256: release.renderer.sha256, bases: release.renderer.bases,
+                       into: rendererCache, step: FreeEngineWinecx.step, source: "GitHub"),
+            ]
+        } else {
+            files = [
+                Pinned(file: FreeEngine.current.archive, sha256: FreeEngine.current.sha256, bases: FreeEngine.current.bases,
+                       into: engineCache ?? FreeEngine.downloads, step: FreeEngine.step, source: "GitHub"),
+                Pinned(file: FreeEngine.current.renderer.archive, sha256: FreeEngine.current.renderer.sha256, bases: FreeEngine.current.renderer.bases,
+                       into: rendererCache, step: FreeEngine.step, source: "GitHub"),
+            ]
+        }
         if let valve, valve.files.contains(where: { Digest.sha256IfPresent(bridge.appending(path: $0.bridgePath)) != $0.sha256 }) {
             files += valve.packages.map {
                 Pinned(file: $0.file, sha256: $0.sha256, bases: valve.bases, into: valveCache, step: ValveFetcher.step, source: "Valve")
