@@ -513,14 +513,23 @@ long np_compat_vtable_slot0(const uint64_t *words, size_t count, uint64_t method
 }
 
 int np_compat_is_flag_getter(const uint32_t *code) {
+#if defined(__x86_64__)
+    (void)code;
+    return 0;  // arm64 LDRB+RET shape; no x86_64 form is probed yet
+#else
     if (!g_enabled_probed || !code) return 0;
     // LDRB W0,[X0,#off] then RET
     return code[0] == (0x39400000u | (g_enabled_off << 10)) && code[1] == 0xD65F03C0u;
+#endif
 }
 
 static uint32_t g_windows_only_off;
 
 int np_compat_probe_windows_only_off(uintptr_t get_wildcard_mapping, uintptr_t lookup) {
+#if defined(__x86_64__)
+    (void)get_wildcard_mapping; (void)lookup;
+    return 0;  // scans arm64 BL sites; the windows-only table probe stays off on Intel
+#else
     if (!get_wildcard_mapping || !lookup) return 0;
 
     // The offset only exists in the code. Right before calling the lookup,
@@ -544,6 +553,7 @@ int np_compat_probe_windows_only_off(uintptr_t get_wildcard_mapping, uintptr_t l
     NP_WARN("np_compat_probe_windows_only_off: no table argument for 0x%lx in 0x%lx",
             (unsigned long)lookup, (unsigned long)get_wildcard_mapping);
     return 0;
+#endif
 }
 
 bool np_compat_is_windows_only_table(const void *compat_mgr, const void *map) {

@@ -52,14 +52,23 @@ static _Atomic uintptr_t g_scan_missed;  // CUser the last scan came up empty on
 // Whether a shortcut belongs to Steam Remote Play is the first field the
 // "shortcut changed" event at the end of SetShortcutExe reads.
 static int probe_remote(uintptr_t notify, uint32_t *off) {
+#if defined(__x86_64__)
+    (void)notify; (void)off;
+    return 0;  // the layout probes below decode arm64 only; shortcuts stay off on Intel
+#else
     for (uintptr_t pc = notify; pc < notify + NOTIFY_SPAN; pc += 4) {
         uint32_t rn, rt;
         if (a64_ldr_uimm(*(const uint32_t *)pc, 1, &rn, &rt, off) && rn == 1) return 1;
     }
     return 0;
+#endif
 }
 
 static int probe_layout(uintptr_t set_shortcut_exe, uintptr_t text, size_t text_sz) {
+#if defined(__x86_64__)
+    (void)set_shortcut_exe; (void)text; (void)text_sz;
+    return 0;
+#else
     if (!set_shortcut_exe) return 0;
 
     layout_t l = {0};
@@ -124,6 +133,7 @@ static int probe_layout(uintptr_t set_shortcut_exe, uintptr_t text, size_t text_
     NP_LOG("np_usershortcuts_bind: root 0x%x nodes 0x%x stride %u key 0x%x value 0x%x "
            "exe 0x%x remote 0x%x", l.root, l.nodes, l.stride, l.key, l.value, l.exe, l.remote);
     return 1;
+#endif
 }
 
 int np_usershortcuts_bind(const struct mach_header_64 *mh, intptr_t slide,
