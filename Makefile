@@ -1034,9 +1034,20 @@ $(ICON_CAR): $(ICONGEN) $(ICON_MARK)
 	rm -rf "$(ICON_DOC)" "$(ICON_DIR)"
 	$(ICONGEN) "$(ICON_MARK)" "$(ICON_DOC)"
 	@mkdir -p "$(ICON_DIR)"
-	xcrun actool "$(ICON_DOC)" --compile "$(ICON_DIR)" --platform macosx \
+	-xcrun actool "$(ICON_DOC)" --compile "$(ICON_DIR)" --platform macosx \
 		--minimum-deployment-target 15.0 --app-icon $(ICON_NAME) \
-		--output-partial-info-plist "$(ICON_DIR)/partial.plist" >/dev/null
+		--output-partial-info-plist "$(ICON_DIR)/partial.plist" >/dev/null 2>&1
+	@if [ ! -s "$(ICON_DIR)/$(ICON_NAME).icns" ]; then \
+		echo "==> actool wrote no $(ICON_NAME).icns (older toolchain without .icon support?): building it with iconutil"; \
+		iconset=$$(mktemp -d)/$(ICON_NAME).iconset; mkdir -p $$iconset; \
+		for spec in "16x16" "16x16@2x" "32x32" "32x32@2x" "128x128" "128x128@2x" "256x256" "256x256@2x" "512x512" "512x512@2x"; do \
+			size=$${spec%@*}; px=$$(echo $$size | cut -dx -f1); \
+			if [ "$${spec#*@}" != "$$spec" ]; then px=$$((px * 2)); fi; \
+			sips -z $$px $$px "$(ICON_DOC)/composited.png" --out $$iconset/icon_$${spec}.png >/dev/null; \
+		done; \
+		iconutil -c icns $$iconset -o "$(ICON_DIR)/$(ICON_NAME).icns" && \
+		cp "$(ICON_DIR)/$(ICON_NAME).icns" "$(ICON_CAR)"; \
+	fi
 	@test -s "$(ICON_DIR)/$(ICON_NAME).icns" || { echo "actool wrote no $(ICON_NAME).icns" >&2; exit 1; }
 	@echo "==> Built $@"
 
@@ -1073,15 +1084,19 @@ app: stamp-check app-payload $(ICON_CAR)
 		"$(APP_BUNDLE)/Contents/Resources/"
 	cp -R "$$(swift build --package-path app -c release --show-bin-path)/BridgeplayApp_BridgeplayUI.bundle" \
 		"$(APP_BUNDLE)/Contents/Resources/"
-	cp -R "$(APP_BUNDLE)/Contents/Resources/BridgeplayApp_BridgeplayApp.bundle/Contents/Resources/"*.lproj \
-		"$(APP_BUNDLE)/Contents/Resources/"
+	@for lproj in "$(APP_BUNDLE)/Contents/Resources/BridgeplayApp_BridgeplayApp.bundle/Contents/Resources/"*.lproj; do \
+		[ -e "$$lproj" ] || continue; \
+		cp -R "$$lproj" "$(APP_BUNDLE)/Contents/Resources/"; \
+	done
 	cp "$(ICON_DIR)/Assets.car" "$(ICON_DIR)/$(ICON_NAME).icns" \
 		"$(APP_BUNDLE)/Contents/Resources/"
 	cp $(APP_LICENSES) "$(APP_BUNDLE)/Contents/Resources/"
 	cp hwgl-shim/LICENSE "$(APP_BUNDLE)/Contents/Resources/LICENSE.hwgl"
-	@missing=$$(cd "$(APP_PAYLOAD)" && find . -type f ! -name '.DS_Store' | sed 's|^\./||' \
+	@bpayload="$(APP_BUNDLE_PAYLOAD)"; \
+	if [ ! -d "$$bpayload" ]; then bpayload="$(APP_BUNDLE)/Contents/Resources/BridgeplayApp_BridgeplayApp.bundle/payload"; fi; \
+	missing=$$(cd "$(APP_PAYLOAD)" && find . -type f ! -name '.DS_Store' | sed 's|^\./||' \
 		| while read -r rel; do \
-			[ -s "$(CURDIR)/$(APP_BUNDLE_PAYLOAD)/$$rel" ] || echo "$$rel"; \
+			[ -s "$(CURDIR)/$$bpayload/$$rel" ] || echo "$$rel"; \
 		done); \
 	if [ -n "$$missing" ]; then \
 		echo "==> the bundle is missing staged payload, so the app would ship without it:" >&2; \
@@ -1091,6 +1106,7 @@ app: stamp-check app-payload $(ICON_CAR)
 	fi
 	@echo "==> Payload complete in the bundle"
 	@payload="$(APP_BUNDLE_PAYLOAD)"; \
+	if [ ! -d "$$payload" ]; then payload="$(APP_BUNDLE)/Contents/Resources/BridgeplayApp_BridgeplayApp.bundle/payload"; fi; \
 	for spec in $(PAYLOAD_SIGN_IDS); do \
 		codesign -f -s "$(APP_SIGN_ID)" $(APP_SIGN_FLAGS) -i "$${spec##*:}" "$$payload/$${spec%%:*}" || exit 1; \
 	done; \
@@ -1106,7 +1122,10 @@ app: stamp-check app-payload $(ICON_CAR)
 	@# The Wine binaries and libSDL2 Bridgeplay lays into its engines are committed ad hoc
 	@# and pinned. Apple notarizes only Developer ID code, so a release re-signs them under
 	@# their own identifiers; SignedPin.swift matches them either way.
-	@[ -z "$(APP_SIGN_FLAGS)" ] || find "$(APP_BUNDLE)/Contents/Resources" -path "$(APP_BUNDLE_PAYLOAD)" -prune \
+	@bpayload="$(APP_BUNDLE_PAYLOAD)"; \
+	if [ ! -d "$$bpayload" ]; then bpayload="$(APP_BUNDLE)/Contents/Resources/BridgeplayApp_BridgeplayApp.bundle/payload"; fi; \
+	[ -n "$(APP_SIGN_FLAGS)" ] || exit 0; \
+	find "$(APP_BUNDLE)/Contents/Resources" -path "$$bpayload" -prune \
 		-o -type f -print | while read -r f; do \
 		case "$$(file -b "$$f")" in (Mach-O*) ;; (*) continue ;; esac; \
 		codesign -f -s "$(APP_SIGN_ID)" $(APP_SIGN_FLAGS) --preserve-metadata=identifier "$$f" || exit 1; \

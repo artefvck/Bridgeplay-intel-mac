@@ -291,7 +291,7 @@ enum RunnerInstaller {
         }
         for tool in tools {
             let root = tool.standardizedFileURL.path(percentEncoded: false)
-            let scripts = Set([root, realpath(root, nil).map { defer { free($0) }; return String(cString: $0) }]
+            let scripts = Set([root, realpath(root, nil).map { resolved in defer { free(resolved) }; return String(cString: resolved) }]
                 .compactMap { $0 }
                 .map { ($0.hasSuffix("/") ? $0 : $0 + "/") + "run" })
             // Only the script being run counts: as the command itself or as a shell's first

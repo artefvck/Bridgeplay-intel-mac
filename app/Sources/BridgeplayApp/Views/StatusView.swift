@@ -179,22 +179,19 @@ struct StatusView: View {
     private static let updateBlockPrompt =
         String(localized: "Steam client updates may break Bridgeplay. If you don't want to wait for Bridgeplay to be updated to be compatible with future Steam versions at the cost of not getting updates to the Steam client, you can stop the Steam client from updating itself. You also miss Steam's security fixes.")
 
-    var body: some View {
-        Group {
-            if let snapshot = status.snapshot {
-                statusForm(snapshot)
-            } else {
-                SkeletonPage(label: String(localized: "Checking"))
-            }
+    @ViewBuilder private var snapshotContent: some View {
+        if let snapshot = status.snapshot {
+            statusForm(snapshot)
+        } else {
+            SkeletonPage(label: String(localized: "Checking"))
         }
+    }
+
+    private var baseBody: some View {
+        snapshotContent
         .navigationTitle("Status")
         .toolbar {
-            if #available(macOS 26.1, *) {
-                ToolbarItem(placement: .primaryAction) { refreshButton }
-                    .visibilityPriority(.high)
-            } else {
-                ToolbarItem(placement: .primaryAction) { refreshButton }
-            }
+            ToolbarItem(placement: .primaryAction) { refreshButton }
         }
         .confirmationDialog(
             String(localized: "Block Steam client updates?"),
@@ -236,6 +233,10 @@ struct StatusView: View {
         } message: {
             Text("CrossOver itself is not removed.")
         }
+    }
+
+    var body: some View {
+        baseBody
         .sheet(isPresented: Binding(get: { status.uninstallPlan != nil },
                                     set: { if !$0 { status.uninstallPlan = nil } })) {
             if let plan = status.uninstallPlan {

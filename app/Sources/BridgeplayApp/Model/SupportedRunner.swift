@@ -126,14 +126,16 @@ enum SupportedRunners {
         case .build(let id): id
         case .nobody: nil
         }
-        let served = all.filter { installed.contains($0.id) }.flatMap { build in
-            build.tools.enumerated().map { index, tool in
+        var served: [InstalledTool] = []
+        for build in all where installed.contains(build.id) {
+            for (index, tool) in build.tools.enumerated() {
                 let name = build.id == holder && index == 0 ? legacyToolName : tool.name
-                return InstalledTool(
+                served.append(InstalledTool(
                     tool: CompatTool(name: name, flavor: tool.flavor, display: tool.display), build: build.id
-                )
+                ))
             }
-        }.filter { $0.tool.flavor != .fex || fexAvailable || kept.contains($0.name) }
+        }
+        served = served.filter { $0.tool.flavor != .fex || fexAvailable || kept.contains($0.name) }
         func rank(_ tool: InstalledTool) -> Int {
             toolPreference.firstIndex(of: tool.name) ?? toolPreference.count
         }

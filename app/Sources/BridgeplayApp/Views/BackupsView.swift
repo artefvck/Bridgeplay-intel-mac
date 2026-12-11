@@ -5,7 +5,7 @@ struct BackupsView: View {
     @Environment(PrefixesModel.self) private var model
     @State private var selection = Set<PrefixBackup.ID>()
 
-    var body: some View {
+    private var baseBody: some View {
         Group {
             if !model.hasLoaded {
                 SkeletonTable(label: String(localized: "Looking for backups"), columns: [0.45, 0.3, 0.25])
@@ -39,13 +39,12 @@ struct BackupsView: View {
             }
         }
         .toolbar {
-            if #available(macOS 26.1, *) {
-                ToolbarItemGroup(placement: .primaryAction) { strip }
-                    .visibilityPriority(.high)
-            } else {
-                ToolbarItemGroup(placement: .primaryAction) { strip }
-            }
+            ToolbarItemGroup(placement: .primaryAction) { strip }
         }
+    }
+
+    var body: some View {
+        baseBody
         .task { if model.prefixes.isEmpty { await model.load() } }
         .onChange(of: model.backups) { _, kept in
             selection = selection.filter { id in kept.contains { $0.id == id } }
@@ -63,9 +62,13 @@ struct BackupsView: View {
             Button("Cancel", role: .cancel) { model.pendingConfirmation = nil }
                 .keyboardShortcut(.defaultAction)
         } message: {
-            Text(PrefixPrompt.deleteBackupsMessage(clearing).keepingLastWordsTogether)
+            Text(deleteBackupsMessage)
         }
         .prefixDialogs()
+    }
+
+    private var deleteBackupsMessage: String {
+        PrefixPrompt.deleteBackupsMessage(clearing).keepingLastWordsTogether
     }
 
     private var summary: String {

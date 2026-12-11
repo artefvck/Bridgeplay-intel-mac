@@ -137,7 +137,7 @@ extension RunnerInstaller {
     static func rootPrefixes(_ root: URL) -> [String] {
         // ps prints the resolved path, and a clone can be a link to another drive.
         let path = root.standardizedFileURL.path(percentEncoded: false)
-        return [path, realpath(path, nil).map { defer { free($0) }; return String(cString: $0) }]
+        return [path, realpath(path, nil).map { resolved in defer { free(resolved) }; return String(cString: resolved) }]
             .compactMap { $0 }
             .map { $0.hasSuffix("/") ? $0 : $0 + "/" }
     }
