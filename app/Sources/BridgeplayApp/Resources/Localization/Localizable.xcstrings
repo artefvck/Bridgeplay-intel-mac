@@ -3388,6 +3388,28 @@
         }
       }
     },
+    "Auto-update Steam patch" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aggiorna automaticamente la patch in Steam"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Автоматически обновлять патч в Steam"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动更新 Steam 补丁"
+          }
+        }
+      }
+    },
     "Automatic" : {
       "localizations" : {
         "it" : {
@@ -4887,6 +4909,28 @@
         }
       }
     },
+    "Bridgeplay re-applies itself in Steam after updates." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bridgeplay si riapplica da solo in Steam dopo gli aggiornamenti."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bridgeplay сам повторно применяется в Steam после обновлений."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新后 Bridgeplay 会自动重新应用到 Steam。"
+          }
+        }
+      }
+    },
     "Bridgeplay removed" : {
       "localizations" : {
         "it" : {
@@ -5037,6 +5081,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bridgeplay 已更新其在 Steam 中的文件。"
+          }
+        }
+      }
+    },
+    "Bridgeplay won't put itself back into Steam on its own." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bridgeplay non si reinstallerà da solo in Steam."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bridgeplay не будет сам переустанавливаться в Steam."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bridgeplay 不会自动重新安装回 Steam。"
           }
         }
       }

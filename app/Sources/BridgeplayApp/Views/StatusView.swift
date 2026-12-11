@@ -384,6 +384,7 @@ struct StatusView: View {
                     )
                 }
                 updateBlockRow(snapshot.updateBlocked)
+                autoPatchRow
                 controllerRow
                 if !status.leftoverPrefixes.isEmpty {
                     leftoverPrefixesRow
@@ -687,6 +688,21 @@ struct StatusView: View {
                 }
             }
         )
+    }
+
+    private var autoPatchRow: some View {
+        StatusRow(
+            title: String(localized: "Auto-update Steam patch"),
+            value: status.patchKeeperPaused
+                ? String(localized: "Bridgeplay won't put itself back into Steam on its own.")
+                : String(localized: "Bridgeplay re-applies itself in Steam after updates."),
+            tone: status.patchKeeperPaused ? .warning : nil,
+            toggle: Binding(
+                get: { !status.patchKeeperPaused },
+                set: { status.setPatchKeeperPaused(!$0) }
+            )
+        )
+        .disabled(!status.isIdle)
     }
 
     @ViewBuilder
