@@ -210,7 +210,6 @@ let glyphFill = "srgb:0.96078,0.96078,0.96863,1.00000"
 
 func group(name: String, file: String, opacity: Double) -> [String: Any] {
     [
-        "blur-material": NSNull(),
         "layers": [
             [
                 "fill": ["solid": glyphFill],
@@ -220,7 +219,7 @@ func group(name: String, file: String, opacity: Double) -> [String: Any] {
         ],
         "opacity": opacity,
         "shadow": ["kind": "neutral", "opacity": 0.5],
-        "specular": "inside",
+        "specular": true,
         "translucency": ["enabled": true, "value": 0.2],
     ]
 }
@@ -246,6 +245,32 @@ if let faded = reflection.first?.opacity {
     write(render(reflection), to: assets.appendingPathComponent("reflection.png"))
     groups.append(group(name: "Reflection", file: "reflection.png", opacity: Double(faded)))
 }
+// Flat composite of the same artwork for toolchains whose actool cannot
+// compile .icon documents (Xcode < 27): the Makefile feeds it to iconutil.
+func renderFlat() -> CGImage {
+    let context = CGContext(
+        data: nil, width: Int(canvas), height: Int(canvas), bitsPerComponent: 8,
+        bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    let gradient = CGGradient(colorsSpace: space, colors: [
+        CGColor(red: 0.11373, green: 0.11373, blue: 0.12157, alpha: 1),
+        CGColor(red: 0.03137, green: 0.03137, blue: 0.03529, alpha: 1),
+    ] as CFArray, locations: [0, 1])!
+    context.drawLinearGradient(
+        gradient, start: CGPoint(x: 0, y: canvas), end: CGPoint(x: 0, y: 0), options: [])
+    context.setAllowsAntialiasing(true)
+    context.setLineCap(.round)
+    context.setLineJoin(.round)
+    for stroke in strokes {
+        context.setStrokeColor(
+            CGColor(red: 1, green: 1, blue: 1, alpha: min(stroke.opacity, 1)))
+        context.setLineWidth(stroke.width)
+        context.addPath(stroke.path)
+        context.strokePath()
+    }
+    return context.makeImage()!
+}
+
+write(renderFlat(), to: root.appendingPathComponent("composited.png"))
 
 let document: [String: Any] = [
     "fill": [
