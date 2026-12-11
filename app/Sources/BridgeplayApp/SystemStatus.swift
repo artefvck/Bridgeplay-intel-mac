@@ -1056,6 +1056,7 @@ final class SystemStatus {
         }
         if failure == nil {
             UserDefaults.standard.removeObject(forKey: SteamPatchKeeper.pausedKey)
+            patchKeeperPaused = false
             if let sealWarning { setFailure(sealWarning) }
         }
     }
@@ -1111,6 +1112,22 @@ final class SystemStatus {
     // MARK: Keeping Bridgeplay in Steam
 
     var patchBanner: SteamPatchKeeper.Banner?
+    // The keeper's pause, mirrored here so the auto-update toggles track Repair Steam
+    // and installs, which set and clear the same default.
+    private(set) var patchKeeperPaused = UserDefaults.standard.bool(forKey: SteamPatchKeeper.pausedKey)
+
+    func setPatchKeeperPaused(_ paused: Bool) {
+        if paused {
+            UserDefaults.standard.set(true, forKey: SteamPatchKeeper.pausedKey)
+            patchBanner = nil
+            AppLog.note("patch keeper: paused until Bridgeplay is installed again")
+        } else {
+            UserDefaults.standard.removeObject(forKey: SteamPatchKeeper.pausedKey)
+            AppLog.note("patch keeper: resumed")
+        }
+        patchKeeperPaused = paused
+    }
+
     @ObservationIgnored private var lastPatchCheck: Date?
     @ObservationIgnored private var lastAutoReapply: Date?
     @ObservationIgnored private var autoReapplyFailed = false
@@ -1290,6 +1307,7 @@ final class SystemStatus {
             defer { lock.release() }
             let result = try await SteamRepair.run(report: { progress($0.label) })
             UserDefaults.standard.set(true, forKey: SteamPatchKeeper.pausedKey)
+            patchKeeperPaused = true
             AppLog.note("patch keeper: paused until Bridgeplay is installed again")
 
             var parts = [String(localized: "Steam restored to its original state.")]
