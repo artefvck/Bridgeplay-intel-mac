@@ -372,7 +372,7 @@ struct GameDefaultsView: View {
             save(.perfOverlay, nil)
             save(.metalHUD, nil)
         }) {
-            menu(Self.title(.perfOverlay), selection: Binding(get: { overlayChoice }, set: saveOverlay)) {
+            menu(Self.title(.perfOverlay), selection: Binding(get: { overlayChoice }, set: { saveOverlay($0) })) {
                 ForEach(Self.options(.perfOverlay) + ["hud"], id: \.self) { option in
                     Text(Self.optionLabel(option, for: .perfOverlay)).tag(option)
                 }

@@ -51,12 +51,7 @@ struct PrefixesView: View {
             }
         }
         .toolbar {
-            if #available(macOS 26.1, *) {
-                ToolbarItemGroup(placement: .primaryAction) { strip }
-                    .visibilityPriority(.high)
-            } else {
-                ToolbarItemGroup(placement: .primaryAction) { strip }
-            }
+            ToolbarItemGroup(placement: .primaryAction) { strip }
         }
         .task { await model.load() }
         .prefixDialogs()

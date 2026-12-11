@@ -569,7 +569,7 @@ final class SetupAssistant {
         do {
             let tool = appleSilicon
                 ? FreeEngineWinecx.current.runner.tools.first?.name
-                : SupportedRunner.build(id: FreeEngine.current.build)?.tools.first?.name
+                : SupportedRunners.build(id: FreeEngine.current.build)?.tools.first?.name
             if let tool {
                 try await Task.detached(priority: .userInitiated) { try Self.makeDefault(tool) }.value
             }

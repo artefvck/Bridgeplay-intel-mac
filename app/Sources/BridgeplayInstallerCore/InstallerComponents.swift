@@ -369,10 +369,11 @@ final class InstallerFileDownload: NSObject, URLSessionDownloadDelegate, @unchec
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        let (continuation, saved) = lock.withLock { () -> (CheckedContinuation<(URL, URLResponse), Error>?, Result<URL, Error>?) in
-            defer { self.continuation = nil }
-            return (self.continuation, saved)
-        }
+        lock.lock()
+        let continuation = self.continuation
+        let saved = self.saved
+        self.continuation = nil
+        lock.unlock()
         if let error {
             if case .success(let file) = saved { try? FileManager.default.removeItem(at: file) }
             continuation?.resume(throwing: (error as? URLError)?.code == .cancelled ? CancellationError() : error)
