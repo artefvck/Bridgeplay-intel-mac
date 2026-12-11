@@ -773,6 +773,7 @@ enum SteamInstaller {
                 result = try codesign(["-f", "-s", identity] + lookup + [path])
             }
             if !result.succeeded, identity != "-", allowAdHoc {
+                AppLog.note("install: signing \(url.lastPathComponent) with the identity failed (\(result.stderr.trimmingCharacters(in: .whitespacesAndNewlines))), signing ad hoc")
                 result = try codesign(["-f", "-s", "-", path])
             }
             return result
