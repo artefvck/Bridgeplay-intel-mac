@@ -170,6 +170,10 @@ in app/Sources/BridgeplayApp/Model/FreeEngine.swift) when they are not there.
   DXVK-macOS 1.10.3 (dxvk-macOS-async-v1.10.3-20230507-repack-builtin.tar.gz from
       https://github.com/Gcenx/DXVK-macOS/releases/tag/v1.10.3-20230507-repack),
       zlib license.
+  VKD3D-Proton 3.2 (vkd3d-proton-3.2.tar.zst from
+      https://github.com/HansKristian-Work/vkd3d-proton/releases/tag/v3.2,
+      sha256 48c7bec7ce0846d045d97998a66a9d1a34bc7643ef6dae75a3cb81e810d08d9b),
+      LGPL-2.1-or-later (the tarball carries no license text; upstream LICENSE).
   Apple Game Porting Toolkit redistributables (gptk/: external/ with
       D3DMetal.framework and libd3dshared.dylib, and wine/, from the toolkit's
       /redist/lib directory), Apple software under Apple's license, shipped as
@@ -202,7 +206,7 @@ to it, all of which are public: winecx at https://github.com/dappermint/winecx,
 Wine 11.15 at https://dl.winehq.org/wine/source/11.x/, cabextract 1.12 at
 https://www.cabextract.org.uk/ (built by scripts/build-cabextract.sh), DXMT at
 https://github.com/3Shain/dxmt, DXVK-macOS at https://github.com/Gcenx/DXVK-macOS,
-and the patches in this repository (https://github.com/raymondchins/Bridgeplay).
+VKD3D-Proton at https://github.com/HansKristian-Work/vkd3d-proton,
 This offer covers every LGPL- or GPL-licensed file Bridgeplay or its installer
 ships: the patched Wine files in the app (above), cabextract (below) and DXMT. It also covers the
 WineCX runtime, including its GPL libraries, in the installers up to Bridgeplay

@@ -101,7 +101,7 @@ struct GuideView: View {
 
             SteamBlock(title: String(localized: "Graphics")) {
                 SteamRow(.dropdown(nil, String(localized: "Automatic")),
-                         note: String(localized: "How the game's DirectX reaches your GPU. Automatic picks per game. D3DMetal (Apple's Game Porting Toolkit) runs DirectX 11 and 12 and is the default. DXMT runs DirectX 10 and 11 directly on Metal. DXVK runs DirectX 9 to 11 through Vulkan. WineD3D is Wine's own translation, for very old games."))
+                         note: String(localized: "How the game's DirectX reaches your GPU. Automatic picks per game. D3DMetal (Apple's Game Porting Toolkit) runs DirectX 11 and 12 and is the default. DXMT runs DirectX 10 and 11 directly on Metal. DXVK runs DirectX 9 to 11 through Vulkan. VKD3D-Proton runs DirectX 12 through Vulkan. WineD3D is Wine's own translation, for very old games."))
                 SteamRow(.check("DLSS", true),
                          note: String(localized: "Lets the game offer NVIDIA DLSS. Apple's MetalFX does the upscaling, and DLSS Frame Generation is experimental and off by default. Turn DLSS on in the game's own settings as well."))
                 SteamRow(.check(String(localized: "High Resolution"), true),

@@ -49,10 +49,13 @@ struct FreeEngineTests {
 
         let renderer = FreeEngine.downloads.appending(path: FreeEngine.current.renderer.archive)
         let dxvkArchive = FreeEngine.downloads.appending(path: FreeEngine.current.dxvk.archive)
+        let vkd3dArchive = FreeEngine.downloads.appending(path: FreeEngine.current.vkd3d.archive)
         let haveRenderer = Digest.sha256IfPresent(renderer) == FreeEngine.current.renderer.sha256
             && Digest.sha256IfPresent(dxvkArchive) == FreeEngine.current.dxvk.sha256
+            && Digest.sha256IfPresent(vkd3dArchive) == FreeEngine.current.vkd3d.sha256
         let install = try FreeEngine.unpack(
             archive, renderer: haveRenderer ? renderer : nil, dxvk: haveRenderer ? dxvkArchive : nil,
+            vkd3d: haveRenderer ? vkd3dArchive : nil,
             release: FreeEngine.current, engines: engines
         )
         guard case .supported(let build) = install.support else {
@@ -96,8 +99,10 @@ struct FreeEngineTests {
             stock: ["x86_64-windows/d3d11.dll": table["stock-d3d11"]!],
             dxvk: BackendRelease(
                 name: "d", archive: "d", sha256: "", bases: [], tree: "d",
-                files: ["x86_64-windows/d3d11.dll": table["dxvk-d3d11"]!])
-        )
+                files: ["x86_64-windows/d3d11.dll": table["dxvk-d3d11"]!]),
+            vkd3d: BackendRelease(
+                name: "v", archive: "v", sha256: "", bases: [], tree: "v",
+                files: table["vkd3d-d3d12"].map { ["x64/d3d12.dll": $0] } ?? [:])
     }
 
     private func hash(_ text: String) -> String { Digest.sha256(of: Data(text.utf8)) }
@@ -131,11 +136,14 @@ struct FreeEngineTests {
             for name in ["d3d11", "d3d10core"] {
                 #expect(table["lib/notproton-backends/dxvk/\(arch)/\(name).dll"] != nil)
             }
+            for name in ["d3d12", "d3d12core"] {
+                #expect(table["lib/notproton-backends/vkd3d/\(arch)/\(name).dll"] != nil)
+            }
             #expect(table["lib/wine/\(arch)/winemetal.dll"] != nil)
         }
         #expect(table["lib/wine/x86_64-unix/winemetal.so"] != nil)
         #expect(table[FreeEngine.macDriverPath] == release.macDriver)
-        #expect(table.count == release.stock.count + release.renderer.files.count + release.dxvk.files.count + 1)
+        #expect(table.count == release.stock.count + release.renderer.files.count + release.dxvk.files.count + release.vkd3d.files.count + 1)
         // DXMT's D3D DLLs must differ from Wine's, or the migration check could not tell them apart.
         for (path, hash) in release.renderer.files where !path.contains("winemetal") {
             #expect(release.stock[path] != hash)
@@ -203,6 +211,26 @@ struct FreeEngineTests {
         ])
         #expect(dxvk.files.values.allSatisfy { $0.count == 64 })
         #expect(Set(dxvk.files.values).count == dxvk.files.count)
+    }
+
+    @Test("VKD3D-Proton is pinned to a GitHub release asset with a hash for every DLL, both architectures")
+    func vkd3dPins() {
+        let vkd3d = FreeEngine.current.vkd3d
+        #expect(vkd3d.bases.allSatisfy { $0.host() == "github.com" && $0.path().contains("HansKristian-Work/vkd3d-proton") })
+        #expect(vkd3d.sha256.count == 64)
+        #expect(vkd3d.archive.hasSuffix(".tar.zst"))
+        #expect(Set(vkd3d.files.keys) == [
+            "x64/d3d12.dll", "x64/d3d12core.dll",
+            "x86/d3d12.dll", "x86/d3d12core.dll",
+        ])
+        #expect(vkd3d.destinations == [
+            "x64/d3d12.dll": "x86_64-windows/d3d12.dll",
+            "x64/d3d12core.dll": "x86_64-windows/d3d12core.dll",
+            "x86/d3d12.dll": "i386-windows/d3d12.dll",
+            "x86/d3d12core.dll": "i386-windows/d3d12core.dll",
+        ])
+        #expect(vkd3d.files.values.allSatisfy { $0.count == 64 })
+        #expect(Set(vkd3d.files.values).count == vkd3d.files.count)
     }
 
     @Test("Runs against the real DXVK archive when cached")

@@ -10,7 +10,7 @@ enum GameReport {
     // from the app and from the form read the same. Chips are named by pattern, not a list,
     // so a Mac newer than the form still reports its chip.
     static let memorySizes = [8, 16, 18, 24, 32, 36, 48, 64, 96, 128, 192, 256, 512]
-    static let backends = ["dxmt", "dxvk", "wined3d", "d3dmetal"]
+    static let backends = ["dxmt", "dxvk", "vkd3d", "wined3d", "d3dmetal"]
 
     struct Machine: Equatable {
         var chip: String

@@ -610,7 +610,7 @@ gamefix_reason() {
   if [ "${#2}" -gt 1024 ]; then echo "a value over 1024 characters"; return 0; fi
   case "$1" in
     BACKEND)
-      case "$2" in dxmt|dxvk|wined3d|d3dmetal) ;; *) echo "not dxmt, dxvk, wined3d or d3dmetal" ;; esac ;;
+      case "$2" in dxmt|dxvk|wined3d|d3dmetal|vkd3d) ;; *) echo "not dxmt, dxvk, wined3d, d3dmetal or vkd3d" ;; esac ;;
     MSYNC|RETINA|NVAPI|DLSS_FG|STDOUT_NULL|VSYNC|GAME_MODE|HIDE_WINE_EXPORTS|FRAMEGEN_UI|FRAMEGEN_FALLBACK|STEAMDECK|ROCKSTAR_SHIM|HWGL_SHIM|FPS_LIMIT_OFF|SUSTAINED|INT2E_SHIM)
       case "$2" in 0|1) ;; *) echo "not 0 or 1" ;; esac ;;
     FRAMEGEN)
@@ -1073,7 +1073,7 @@ backend_available() {
   case "$1" in
     wined3d) ! d3dmetal_engine ;;
     d3dmetal) d3dmetal_engine ;;
-    dxmt|dxvk) [ -n "$(backend_dlls "$backend_root/$1/x86_64-windows")" ] ;;
+    dxmt|dxvk|vkd3d) [ -n "$(backend_dlls "$backend_root/$1/x86_64-windows")" ] ;;
     *) return 1 ;;
   esac
 }
@@ -1094,7 +1094,7 @@ backend_record() {
   [ -n "$STEAM_COMPAT_DATA_PATH" ] && [ -f "$record" ] && [ ! -L "$record" ] || return 1
   recorded=$(sed -n 1p "$record" 2>/dev/null) || return 1
   case "$recorded" in
-    dxmt|dxvk|wined3d|d3dmetal|dxmt-builtin) printf '%s' "$recorded" ;;
+    dxmt|dxvk|wined3d|d3dmetal|vkd3d|dxmt-builtin) printf '%s' "$recorded" ;;
     *) return 1 ;;
   esac
 }
@@ -1214,10 +1214,10 @@ select_backend() {
   fi
   case "${NOTPROTON_BACKEND:-}" in
     '') ;;
-    dxmt|dxvk|wined3d|d3dmetal)
+    dxmt|dxvk|wined3d|d3dmetal|vkd3d)
       wanted=$NOTPROTON_BACKEND
       backend_from="BRIDGEPLAY_BACKEND in the launch options" ;;
-    *) graphics_log "BRIDGEPLAY_BACKEND is not dxmt, dxvk, wined3d or d3dmetal, ignored" ;;
+    *) graphics_log "BRIDGEPLAY_BACKEND is not dxmt, dxvk, wined3d, d3dmetal or vkd3d, ignored" ;;
   esac
   # The Steam panel's Graphics menu writes CX_GRAPHICS_BACKEND.
   if [ -z "$wanted" ] && [ -n "${CX_GRAPHICS_BACKEND:-}" ]; then
@@ -1225,6 +1225,7 @@ select_backend() {
       d3dmetal) wanted=d3dmetal ;;
       dxmt) wanted=dxmt ;;
       dxvk) wanted=dxvk ;;
+      vkd3d) wanted=vkd3d ;;
       wined3d|opengl|wine) wanted=wined3d ;;
       *) graphics_log "CX_GRAPHICS_BACKEND is not a backend this engine maps, ignored" ;;
     esac
@@ -1244,7 +1245,9 @@ select_backend() {
   # D3DMetal, when the engine has it, runs D3D11 and D3D12 alike and is the default.
   if [ -z "$wanted" ] && [ "$verb" = waitforexitandrun ] && [ -f "$1" ]; then
     if imports_d3d12 "$1"; then
-      if d3dmetal_engine; then wanted=d3dmetal; else wanted=wined3d; fi
+      if d3dmetal_engine; then wanted=d3dmetal;
+      elif [ "${wine_unix##*/}" != aarch64-unix ]; then wanted=vkd3d;
+      else wanted=wined3d; fi
       backend_from="auto-detected, the game imports d3d12.dll"
     elif d3dmetal_engine; then
       wanted=d3dmetal
@@ -1269,6 +1272,7 @@ select_backend() {
     case "$backend" in
       d3dmetal) why="no d3dmetal.enabled marker"; next=dxmt ;;
       dxvk) why="no x86_64 DLLs in notproton-backends/dxvk"; next=dxmt ;;
+      vkd3d) why="no x86_64 DLLs in notproton-backends/vkd3d"; if d3dmetal_engine; then next=d3dmetal; else next=wined3d; fi ;;
       wined3d) why="D3DMetal replaces Wine's Direct3D in this engine"; next=d3dmetal ;;
       *)
         why="no x86_64 DLLs in notproton-backends/$backend"
@@ -1285,10 +1289,16 @@ select_backend() {
     backend=$next
   done
   # A game whose exe imports d3d12.dll is a D3D12 game.
-  if [ "$verb" = waitforexitandrun ] && dxmt_without_d3d12 && imports_d3d12 "$1"; then
-    graphics_log "dxmt has no Direct3D 12 and the game imports d3d12.dll, running it on d3dmetal instead"
-    backend_from="$backend_from, moved to d3dmetal because the game imports d3d12.dll"
-    backend=d3dmetal
+  if [ "$verb" = waitforexitandrun ] && imports_d3d12 "$1"; then
+    if dxmt_without_d3d12; then
+      graphics_log "dxmt has no Direct3D 12 and the game imports d3d12.dll, running it on d3dmetal instead"
+      backend_from="$backend_from, moved to d3dmetal because the game imports d3d12.dll"
+      backend=d3dmetal
+    elif [ "$backend" = dxmt ] && backend_available vkd3d; then
+      graphics_log "dxmt has no Direct3D 12 and the game imports d3d12.dll, running it on vkd3d instead"
+      backend_from="$backend_from, moved to vkd3d because the game imports d3d12.dll"
+      backend=vkd3d
+    fi
   fi
 }
 
@@ -1654,7 +1664,7 @@ stage_prefix_folder() (
   prefix_folder "$2" || { graphics_log "could not enter $2 in the prefix"; echo failed; exit 0; }
   ships=""
   case "$backend" in
-    dxmt|dxvk) ships=$(backend_dlls "$backend_root/$backend/$1" | tr '\n' ' ') ;;
+    dxmt|dxvk|vkd3d) ships=$(backend_dlls "$backend_root/$backend/$1" | tr '\n' ' ') ;;
   esac
   [ "$1" != x86_64-windows ] || ships="$ships $d3d12_stub"
   for name in $managed; do
@@ -1722,7 +1732,7 @@ activate_backend() {
   if [ "$system32_state" = linked ]; then
     graphics_log "graphics DLL staging skipped: a prefix folder is a symlink"
     skip_backend_staging=1
-    case "$backend" in dxmt|dxvk)
+    case "$backend" in dxmt|dxvk|vkd3d)
       if d3dmetal_engine; then backend=d3dmetal; else backend=wined3d; fi
       backend_from="$backend_from, fell back because a prefix folder is a symlink"
     esac
@@ -1738,7 +1748,7 @@ activate_backend() {
   managed=$(managed_dlls)
   shipped=""
   case "$backend" in
-    dxmt|dxvk) shipped=$({ backend_dlls "$backend_root/$backend/x86_64-windows"
+    dxmt|dxvk|vkd3d) shipped=$({ backend_dlls "$backend_root/$backend/x86_64-windows"
       backend_dlls "$backend_root/$backend/i386-windows"; } | sort -u | tr '\n' ' ') ;;
   esac
   # The stub ships with dxmt here, 64-bit only: a 32-bit game keeps the builtin.
@@ -1764,7 +1774,7 @@ activate_backend() {
   fi
   # A backend with i386 DLLs can't use a linked syswow64, decided before system32 changes.
   if [ "$skip_backend_staging:$backend_stamped:$syswow64_state" = 0:0:linked ]; then
-    case "$backend" in dxmt|dxvk)
+    case "$backend" in dxmt|dxvk|vkd3d)
       if [ -n "$(backend_dlls "$backend_root/$backend/i386-windows")" ]; then
         graphics_log "graphics DLL staging skipped: syswow64 is a symlink"
         staging_failed=1
@@ -1789,7 +1799,7 @@ activate_backend() {
   # d3d12 is managed only on a D3DMetal engine, so a stub left from before the engine's
   # D3DMetal was unlinked goes back to Wine's copy here.
   stub="$backend_root/d3d12-stub/x86_64-windows/d3d12.dll"
-  if [ "$skip_backend_staging:$backend_stamped:$system32_state" = 0:0:ok ] && ! d3dmetal_engine && [ -f "$stub" ] \
+  if [ "$skip_backend_staging:$backend_stamped:$system32_state" = 0:0:ok ] && ! d3dmetal_engine && [ "$backend" != vkd3d ] && [ -f "$stub" ] \
     && ! (prefix_folder system32 && { ! cmp -s "$stub" d3d12.dll || restore_stock_dll x86_64-windows d3d12 d3d12.dll; }); then
     backend_warned=1
     graphics_log "could not restore Wine's x86_64-windows/d3d12.dll in the prefix"

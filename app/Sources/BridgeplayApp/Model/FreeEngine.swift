@@ -19,6 +19,8 @@ struct FreeEngineRelease: Sendable {
     let stock: [String: String]
     // DXVK-macOS, staged beside DXMT for games that do better on it.
     let dxvk: BackendRelease
+    // VKD3D-Proton, staged for DirectX 12 games on engines without D3DMetal.
+    let vkd3d: BackendRelease
 }
 
 // DXMT replaces Wine's own D3D10/11 and DXGI. Wine's wined3d goes through macOS
@@ -66,8 +68,11 @@ struct BackendRelease: Sendable {
     let sha256: String
     let bases: [URL]
     let tree: String
-    // Path inside the archive tree -> sha256, installed at FreeEngine.dxvkDirectory/<path>.
+    // Path inside the archive tree -> sha256, installed at the backend's directory below
+    // FreeEngine.backendsDirectory, under destinations[path] when the archive lays its
+    // DLLs out differently (VKD3D-Proton's x64/ is our x86_64-windows/).
     let files: [String: String]
+    var destinations: [String: String] = [:]
 }
 
 enum FreeEngine {
@@ -117,6 +122,25 @@ enum FreeEngine {
                 "i386-windows/d3d10core.dll": "9e0202437af13a6d0acdb992954321f00a641b2eb98897908c41635ffddc1fc8",
                 "i386-windows/d3d11.dll": "2173b081a8660dd70a089dac875a829da6cd1a6230b23fd1daa2a7d7baa1cb03",
             ]
+        ),
+        vkd3d: BackendRelease(
+            name: "VKD3D-Proton 3.2",
+            archive: "vkd3d-proton-3.2.tar.zst",
+            sha256: "48c7bec7ce0846d045d97998a66a9d1a34bc7643ef6dae75a3cb81e810d08d9b",
+            bases: [URL(string: "https://github.com/HansKristian-Work/vkd3d-proton/releases/download/v3.2")!],
+            tree: "vkd3d-proton-3.2",
+            files: [
+                "x64/d3d12.dll": "c53ef84c0948df474b71c50c70dfd3e885101af3a5582c276a48e181e760c90b",
+                "x64/d3d12core.dll": "9718e470804f3f1bd78fa2cb6af8dbecbb1b2184d2becab35b513723be8a5340",
+                "x86/d3d12.dll": "1476aa93b1f6dbc2a0e630a9fee2cc9a6e2ae941a2c77a1a8c711c43a531acc4",
+                "x86/d3d12core.dll": "4a41b6d81086ce4501e890bf758c97171029aa314e6b43ad7ff8b7dfa5163ef0",
+            ],
+            destinations: [
+                "x64/d3d12.dll": "x86_64-windows/d3d12.dll",
+                "x64/d3d12core.dll": "x86_64-windows/d3d12core.dll",
+                "x86/d3d12.dll": "i386-windows/d3d12.dll",
+                "x86/d3d12core.dll": "i386-windows/d3d12core.dll",
+            ]
         )
     )
 
@@ -159,6 +183,7 @@ enum FreeEngine {
     static let backendsDirectory = "lib/notproton-backends"
     static let dxmtDirectory = "\(backendsDirectory)/dxmt"
     static let dxvkDirectory = "\(backendsDirectory)/dxvk"
+    static let vkd3dDirectory = "\(backendsDirectory)/vkd3d"
 
     static var downloads: URL {
         SupportPaths.home.appending(path: "Library/Caches/\(SupportPaths.supportDirName)/engines")
@@ -175,7 +200,7 @@ enum FreeEngine {
     }
 
     // Every file the engine should carry, relative to its root, with its sha256: Wine's
-    // stock D3D DLLs, DXMT's winemetal pair, both backends and the patched winemac.so.
+    // stock D3D DLLs, DXMT's winemetal pair, every backend and the patched winemac.so.
     static func expectedFiles(_ release: FreeEngineRelease = current) -> [String: String] {
         var table: [String: String] = [macDriverPath: release.macDriver]
         for (path, hash) in release.stock { table["lib/wine/\(path)"] = hash }
@@ -183,6 +208,9 @@ enum FreeEngine {
             table[release.renderer.installPath(of: path)] = release.renderer.installedHash(of: path)
         }
         for (path, hash) in release.dxvk.files { table["\(dxvkDirectory)/\(path)"] = hash }
+        for (path, hash) in release.vkd3d.files {
+            table["\(vkd3dDirectory)/\(release.vkd3d.destinations[path] ?? path)"] = hash
+        }
         return table
     }
 
@@ -257,14 +285,19 @@ enum FreeEngine {
             into: downloads, step: step, from: "GitHub",
             report: { report(.downloading($0)) }
         )
+        let vkd3d = try await PinnedDownload.obtain(
+            file: release.vkd3d.archive, sha256: release.vkd3d.sha256, bases: release.vkd3d.bases,
+            into: downloads, step: step, from: "GitHub",
+            report: { report(.downloading($0)) }
+        )
         report(.unpacking)
         // The engine is always rebuilt from the pinned archives, so an engine from the
         // first layout (DXMT over Wine's DLLs) is replaced rather than patched in place.
-        return try unpack(archive, renderer: renderer, dxvk: dxvk, release: release, engines: engines)
+        return try unpack(archive, renderer: renderer, dxvk: dxvk, vkd3d: vkd3d, release: release, engines: engines)
     }
 
     static func unpack(
-        _ archive: URL, renderer: URL?, dxvk: URL? = nil, release: FreeEngineRelease, engines: URL
+        _ archive: URL, renderer: URL?, dxvk: URL? = nil, vkd3d: URL? = nil, release: FreeEngineRelease, engines: URL
     ) throws -> CrossOverInstall {
         let fm = FileManager.default
         let target = bundle(for: release, engines: engines)
@@ -303,6 +336,19 @@ enum FreeEngine {
                     throw StepFailure(step: step, detail: "\(release.dxvk.archive) has no pinned \(path).")
                 }
                 try place(source, at: root.appending(path: "\(dxvkDirectory)/\(path)"))
+            }
+        }
+
+        if let vkd3d {
+            try untar(vkd3d, into: extracted)
+            let tree = extracted.appending(path: release.vkd3d.tree, directoryHint: .isDirectory)
+            for (path, hash) in release.vkd3d.files.sorted(by: { $0.key < $1.key }) {
+                let source = tree.appending(path: path)
+                guard Digest.sha256IfPresent(source) == hash else {
+                    throw StepFailure(step: step, detail: "\(release.vkd3d.archive) has no pinned \(path).")
+                }
+                let destination = release.vkd3d.destinations[path] ?? path
+                try place(source, at: root.appending(path: "\(vkd3dDirectory)/\(destination)"))
             }
         }
 

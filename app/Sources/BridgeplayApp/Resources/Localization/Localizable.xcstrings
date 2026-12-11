@@ -10177,24 +10177,24 @@
         }
       }
     },
-    "How the game's DirectX reaches your GPU. Automatic picks per game. D3DMetal (Apple's Game Porting Toolkit) runs DirectX 11 and 12 and is the default. DXMT runs DirectX 10 and 11 directly on Metal. DXVK runs DirectX 9 to 11 through Vulkan. WineD3D is Wine's own translation, for very old games." : {
+    "How the game's DirectX reaches your GPU. Automatic picks per game. D3DMetal (Apple's Game Porting Toolkit) runs DirectX 11 and 12 and is the default. DXMT runs DirectX 10 and 11 directly on Metal. DXVK runs DirectX 9 to 11 through Vulkan. VKD3D-Proton runs DirectX 12 through Vulkan. WineD3D is Wine's own translation, for very old games." : {
       "localizations" : {
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Come il DirectX del gioco raggiunge la tua GPU. Automatico sceglie per ogni gioco. D3DMetal (il Game Porting Toolkit di Apple) esegue DirectX 11 e 12 ed è l'opzione predefinita. DXMT esegue DirectX 10 e 11 direttamente su Metal. DXVK esegue DirectX da 9 a 11 tramite Vulkan. WineD3D è la traduzione di Wine, per i giochi molto vecchi."
+            "value" : "Come il DirectX del gioco raggiunge la tua GPU. La scelta automatica è per gioco. D3DMetal (Game Porting Toolkit di Apple) esegue DirectX 11 e 12 ed è l'impostazione predefinita. DXMT esegue DirectX 10 e 11 direttamente su Metal. DXVK esegue DirectX 9-11 tramite Vulkan. VKD3D-Proton esegue DirectX 12 tramite Vulkan. WineD3D è la traduzione stessa di Wine, per giochi molto vecchi."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Как DirectX игры попадает на ваш GPU. «Автоматически» выбирает для каждой игры отдельно. D3DMetal (Game Porting Toolkit от Apple) запускает DirectX 11 и 12 и используется по умолчанию. DXMT запускает DirectX 10 и 11 прямо на Metal. DXVK запускает DirectX 9–11 через Vulkan. WineD3D — собственная трансляция Wine, для очень старых игр."
+            "value" : "Как DirectX игры достигает вашего GPU. Автоматический выбор — для каждой игры. D3DMetal (Game Porting Toolkit от Apple) запускает DirectX 11 и 12 и используется по умолчанию. DXMT запускает DirectX 10 и 11 напрямую через Metal. DXVK запускает DirectX 9–11 через Vulkan. VKD3D-Proton запускает DirectX 12 через Vulkan. WineD3D — собственный перевод Wine, для очень старых игр."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "游戏的 DirectX 如何到达你的 GPU。“自动”会按游戏选择。D3DMetal（Apple 的 Game Porting Toolkit）运行 DirectX 11 和 12，为默认选项。DXMT 直接在 Metal 上运行 DirectX 10 和 11。DXVK 通过 Vulkan 运行 DirectX 9 到 11。WineD3D 是 Wine 自带的转换层，适用于很老的游戏。"
+            "value" : "游戏的 DirectX 如何到达您的 GPU。自动选择按游戏进行。D3DMetal（Apple 的 Game Porting Toolkit）运行 DirectX 11 和 12，是默认选项。DXMT 通过 Metal 直接运行 DirectX 10 和 11。DXVK 通过 Vulkan 运行 DirectX 9 到 11。VKD3D-Proton 通过 Vulkan 运行 DirectX 12。WineD3D 是 Wine 自带的转换，用于非常老的游戏。"
           }
         }
       }
