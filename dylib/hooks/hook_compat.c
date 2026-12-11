@@ -237,6 +237,15 @@ static void instrument_oslist_override_gate(void *address, void *ctx_) {
 // directory.
 static void instrument_resolver_local_redirect(void *address, void *ctx_) {
     (void)address;
+#if defined(__x86_64__)
+    // At the x86_64 gate rax is not the tool pointer (the site was translated
+    // from arm64, where the preceding call's result is in x0): this handler
+    // faults reading through it. Skip until the gate register is confirmed
+    // from the x86_64 disassembly; FindToolForTargetApp and the oslist gate
+    // still route Windows-only apps to a tool without it.
+    (void)ctx_;
+    return;
+#endif
     np_hook_ctx_t *ctx = (np_hook_ctx_t *)ctx_;
 
     // At the gate the tool pointer is the preceding call's result: x0 on arm64,
@@ -328,7 +337,14 @@ static np_patch_entry_t g_hooks[] = {
     },
     {
         .label    = "CCompatManager::ResolveCompatToolForApp.local_redirect",
+#if defined(__x86_64__)
+        // No signature on x86_64: instrumenting this site corrupts the
+        // function there (Dobby relocation at the translated gate), so the
+        // entry installs nothing. See the handler's own gate.
+        .signature = NULL,
+#else
         .signature = "CCompatManager::ResolveCompatToolForApp.local_redirect",
+#endif
         .entry    = (void *)instrument_resolver_local_redirect,
         .trampoline = NULL,
         .mode     = NP_PATCH_PREHOOK,

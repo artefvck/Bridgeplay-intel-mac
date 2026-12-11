@@ -1239,6 +1239,8 @@ void np_compat_force_enable(void *compat_mgr) {
                off);
 }
 
+// Probed from LaunchLogOnCompatProcessingJob (np_compat_set_platform_fns).
+static uint32_t g_logon_flag_off;
 typedef uint32_t (*fn_GetValidPlatforms)(void *compat_mgr, uint32_t appid);
 static fn_GetValidPlatforms g_get_valid_platforms;
 
@@ -1293,7 +1295,6 @@ typedef void (*fn_LaunchLogOn)(void *compat_mgr);
 static fn_CheckPlatform g_check_platform;
 static fn_SetPlatformOverride g_set_platform_override;
 static fn_LaunchLogOn g_launch_logon;
-static uint32_t g_logon_flag_off;
 
 // LaunchLogOnCompatProcessingJob opens with a store of 1 into the flag that says it ran.
 static uint32_t probe_logon_flag(uintptr_t launch_logon) {
