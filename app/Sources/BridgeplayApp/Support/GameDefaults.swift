@@ -89,7 +89,7 @@ enum GameDefaults {
 
         var kind: Kind {
             switch self {
-            case .backend: .choice(["dxmt", "dxvk", "wined3d", "d3dmetal"])
+            case .backend: .choice(["dxmt", "dxvk", "vkd3d", "wined3d", "d3dmetal"])
             case .msync: .choice(["1", "0"])
             case .frameGen: .choice(["0", "2", "3", "adaptive"])
             case .frameGenQuality: .choice(["performance", "balanced", "quality"])
@@ -107,7 +107,7 @@ enum GameDefaults {
             switch self {
             // frameLimit also takes any whole number from 10 to 360, see refusal
             case .metalHUD, .metalFX, .dllOverrides, .frameLimit: nil
-            case .backend: ["dxmt", "dxvk", "wined3d", "d3dmetal"]
+            case .backend: ["dxmt", "dxvk", "vkd3d", "wined3d", "d3dmetal"]
             case .frameGen: ["0", "1", "2", "3", "adaptive"]
             case .frameGenQuality: ["performance", "balanced", "quality"]
             case .frameGenEngine: ["own", "metalfx"]

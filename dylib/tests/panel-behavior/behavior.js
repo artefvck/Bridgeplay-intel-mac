@@ -69,11 +69,11 @@ for (const form of Object.keys(FORMS)) {
   t.ok(factors.join(',') === 'Off,1.5x,1.72x,2x,3x', `the factors name themselves (${factors.join(',')})`);
 
   // The value is the name wine gives the library, which is lower case, and the label is
-  // the name in a list of four the reader picks from.
+  // the name in a list of five the reader picks from.
   const backends = nodes('').find(x => x.type === 'Dropdown').props.rgOptions;
-  t.ok(backends.map(o => o.label).join(',') === 'Automatic,D3DMetal,DXMT,DXVK,WineD3D',
+  t.ok(backends.map(o => o.label).join(',') === 'Automatic,D3DMetal,DXMT,DXVK,VKD3D,WineD3D',
        `the backends name themselves (${backends.map(o => o.label).join(',')})`);
-  t.ok(backends.map(o => o.data).join(',') === ',d3dmetal,dxmt,dxvk,wined3d',
+  t.ok(backends.map(o => o.data).join(',') === ',d3dmetal,dxmt,dxvk,vkd3d,wined3d',
        'the backend values stay as the tool reads them');
 
   const root = P({ details: details('') });

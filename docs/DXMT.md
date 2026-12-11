@@ -100,6 +100,23 @@ answers "Don't (at the moment)" to a question about testing it. There are 153 co
 open). It is 64-bit only. To try it, copy it into `x86_64-windows/` beside the other DLLs
 from the same tarball.
 
+On an engine without D3DMetal (the free WineHQ engine, the only one Intel Macs can use), a
+DirectX 12 game runs on VKD3D-Proton instead: `vkd3d-proton-3.2.tar.zst` from
+https://github.com/HansKristian-Work/vkd3d-proton/releases/tag/v3.2 (sha256
+`48c7bec7ce0846d045d97998a66a9d1a34bc7643ef6dae75a3cb81e810d08d9b`), LGPL-2.1-or-later.
+Its `x64/` and `x86/` DLLs install as `lib/notproton-backends/vkd3d/{x86_64,i386}-windows/`
+(`FreeEngine.current.vkd3d`, the archive's layout mapped by `destinations`); the run script
+stages them as natives and auto-detects DirectX 12 imports onto this backend. DXGI stays
+Wine's builtin, which creates devices through the native `d3d12.dll`; Vulkan itself comes
+from the engine's MoltenVK through `winevulkan`, the same path DXVK uses.
+
+| Installed file | sha256 |
+| - | - |
+| `x86_64-windows/d3d12.dll` | `c53ef84c0948df474b71c50c70dfd3e885101af3a5582c276a48e181e760c90b` |
+| `x86_64-windows/d3d12core.dll` | `9718e470804f3f1bd78fa2cb6af8dbecbb1b2184d2becab35b513723be8a5340` |
+| `i386-windows/d3d12.dll` | `1476aa93b1f6dbc2a0e630a9fee2cc9a6e2ae941a2c77a1a8c711c43a531acc4` |
+| `i386-windows/d3d12core.dll` | `4a41b6d81086ce4501e890bf758c97171029aa314e6b43ad7ff8b7dfa5163ef0` |
+
 ## Files (`dxmt-e94c312.tar.gz`)
 
 | File | sha256 |
