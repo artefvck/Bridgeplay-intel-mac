@@ -585,7 +585,7 @@ private struct DefaultsHero: View {
     var body: some View {
         ZStack(alignment: .leading) {
             // Only the aurora redraws per frame; the grid and the text stay put
-            TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion || !appearsActive)) { context in
+            TimelineView(.animation(minimumInterval: 1 / 2, paused: reduceMotion || !appearsActive)) { context in
                 let t = reduceMotion ? 1.2 : context.date.timeIntervalSinceReferenceDate * 0.6
                 Aurora(t: t, lean: customized ? 0.65 : 0.35)
             }

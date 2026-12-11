@@ -196,7 +196,7 @@ struct RootView: View {
     }
 
     private var libraryCard: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion || !appearsActive)) { context in
+        TimelineView(.animation(minimumInterval: 1 / 2, paused: reduceMotion || !appearsActive)) { context in
             let t = reduceMotion ? 1.2 : context.date.timeIntervalSinceReferenceDate
             ZStack(alignment: .bottomLeading) {
                 Aurora(t: t * 0.6, lean: 0.5)
