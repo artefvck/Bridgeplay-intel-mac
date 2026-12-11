@@ -95,14 +95,12 @@ struct PatchInputTests {
         try CrossOverSource.verifyPatchInputs(root: root, build: Self.build)
     }
 
-    @Test("A patched file with no backup beside it is refused")
-    func patchedWithoutBackupIsRefused() throws {
+    @Test("A patched file with no backup beside it verifies against the patched pin")
+    func patchedWithoutBackupVerifies() throws {
         let root = try makeRoot(live: Self.patchedBytes, backup: nil)
         defer { try? FileManager.default.removeItem(at: root) }
 
-        #expect(throws: StepFailure.self) {
-            try CrossOverSource.verifyPatchInputs(root: root, build: Self.build)
-        }
+        try CrossOverSource.verifyPatchInputs(root: root, build: Self.build)
     }
 
     @Test("A missing ntdll is refused")

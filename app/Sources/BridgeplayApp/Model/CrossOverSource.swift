@@ -187,7 +187,11 @@ enum CrossOverSource {
                     detail: String(localized: "\(arch.rawValue)/ntdll.dll is missing from \(root.path(percentEncoded: false)).")
                 )
             }
-            guard actual == expected else {
+            // The patched pin is exact too: a clone patched without a kept-clean backup
+            // (installNtdll skips keepClean when the live file already is the patched copy)
+            // is verifiably correct, and refusing it leaves no recovery short of replacing
+            // the clone. Re-staging still enforces the clean input in NtdllPatcher.write.
+            guard actual == expected || actual == build.patchedNtdll[arch] else {
                 throw StepFailure(
                     step: String(localized: "Verify CrossOver"),
                     detail: String(localized: "\(arch.rawValue)/\(ntdll.lastPathComponent) is not the build \(build.bundleVersion) copy. Expected \(expected.prefix(16)), found \(actual.prefix(16)).")
