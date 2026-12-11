@@ -13,25 +13,32 @@ enum BridgePayload {
         let bridgePaths: [String]
     }
 
-    static let entries: [Entry] = [
-        Entry(resource: "steam.exe", bridgePaths: [
-            "steam.exe",
-        ]),
-        Entry(resource: "x86_64-windows-lsteamclient.dll", bridgePaths: [
-            "lsteamclient.dll",
-            "x86_64-windows/lsteamclient.dll",
-        ]),
-        Entry(resource: "aarch64-unix-lsteamclient.so", bridgePaths: [
+    static let entries: [Entry] = {
+        var entries = [
+            Entry(resource: "steam.exe", bridgePaths: [
+                "steam.exe",
+            ]),
+            Entry(resource: "x86_64-windows-lsteamclient.dll", bridgePaths: [
+                "lsteamclient.dll",
+                "x86_64-windows/lsteamclient.dll",
+            ]),
+            Entry(resource: "x86_64-unix-lsteamclient.so", bridgePaths: [
+                "lsteamclient.so",
+                "x86_64-unix/lsteamclient.so",
+            ]),
+            Entry(resource: "i386-windows-lsteamclient.dll", bridgePaths: [
+                "i386-windows/lsteamclient.dll",
+            ]),
+        ]
+#if arch(arm64)
+        // Only an arm64 host builds or runs the aarch64-unix lsteamclient;
+        // Intel hosts run x86_64-unix engines and never deploy it.
+        entries.append(Entry(resource: "aarch64-unix-lsteamclient.so", bridgePaths: [
             "aarch64-unix/lsteamclient.so",
-        ]),
-        Entry(resource: "x86_64-unix-lsteamclient.so", bridgePaths: [
-            "lsteamclient.so",
-            "x86_64-unix/lsteamclient.so",
-        ]),
-        Entry(resource: "i386-windows-lsteamclient.dll", bridgePaths: [
-            "i386-windows/lsteamclient.dll",
-        ]),
-    ]
+        ]))
+#endif
+        return entries
+    }()
 
     struct Located: Sendable {
         let sources: [(source: URL, bridgePaths: [String])]
