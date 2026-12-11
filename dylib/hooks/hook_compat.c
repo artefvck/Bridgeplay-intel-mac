@@ -80,6 +80,7 @@ static void *hook_FindToolForTargetApp(void *self, uint32_t appid) {
         return dflt;
 
     void *crossover = np_compat_registered_tool(self);
+
     if (crossover)
         NP_DBG("hook_FindToolForTargetApp: appID %u is windows-only, defaulting to CrossOver tool",
                appid);
@@ -199,10 +200,18 @@ void np_hooks_compat_publish_originals(void) {
 // Proton converts is only for Linux, so the oslist match fails on macOS and the
 // app shows "Install on Windows". Forcing the tool pointer (the call result in
 // x0/rax at the gate) non-zero takes the from_oslist write path. The appid read
-// needs the tool pointer in a known register, which only the arm64 site has; on
-// x86_64 the gate is still forced, without the appid in the log.
+// needs the tool pointer in a known register, which only the arm64 site has.
 static void instrument_oslist_override_gate(void *address, void *ctx_) {
     (void)address;
+#if defined(__x86_64__)
+    // The x86_64 pattern matches inside BIsCompatibilityToolEnabled's own
+    // helper, where the call result is an enum (0 and 2 mean a tool was
+    // found): forcing it non-zero turns success into failure and disables
+    // compat for every app. Skip until a site with arm64 polarity is found;
+    // the native lookup resolves the default tool unaided there.
+    (void)ctx_;
+    return;
+#endif
     np_hook_ctx_t *ctx = (np_hook_ctx_t *)ctx_;
     if (NP_HOOK_RETVAL(ctx) != 0)
         return;
@@ -319,7 +328,14 @@ static np_patch_entry_t g_hooks[] = {
     },
     {
         .label    = "CCompatManager::GetOSListOverrideForApp.oslist_gate",
+#if defined(__x86_64__)
+        // No signature on x86_64: the pattern lands inside
+        // BIsCompatibilityToolEnabled's helper with inverted polarity (see
+        // the handler), so the entry installs nothing there.
+        .signature = NULL,
+#else
         .signature = "CCompatManager::GetOSListOverrideForApp.oslist_gate",
+#endif
         .entry    = (void *)instrument_oslist_override_gate,
         .trampoline = NULL,
         .mode     = NP_PATCH_PREHOOK,
