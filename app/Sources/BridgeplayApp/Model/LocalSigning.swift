@@ -358,10 +358,26 @@ enum LocalSigning {
         _ = try? run("/usr/bin/security", ["list-keychains", "-d", "user", "-s"] + others)
     }
 
+    private static func userKeychainList(run: Runner) -> [String] {
+        guard let result = try? run("/usr/bin/security", ["list-keychains", "-d", "user"]), result.succeeded else { return [] }
+        return result.stdout.split(separator: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "\"")) }
+            .filter { !$0.isEmpty }
+    }
+
+    private static func setUserKeychainList(_ entries: [String], run: Runner) {
+        let result = try? run("/usr/bin/security", ["list-keychains", "-d", "user", "-s"] + entries)
+        guard result?.succeeded == true else {
+            AppLog.note("signing: setting the keychain search list failed: \(result?.stderr.trimmingCharacters(in: .whitespacesAndNewlines) ?? "run failed")")
+            return
+        }
+    }
+
     // Runs `body` with Bridgeplay's keychain unlocked and locks it again after. `body` gets
     // the identity to sign with. A private keychain that can't be unlocked falls back only
     // with prompts on. The installer checks whether codesign can use the key itself.
     static func unlocked<T>(_ identity: Identity?, secrets: Secrets = .live, promptsAllowed: () -> Bool = promptsAllowed,
+                            run: Runner = realRunner,
                             _ body: (Identity?) throws -> T) throws -> T {
         guard let identity else { return try body(nil) }
         let interactive = promptsAllowed()
@@ -387,6 +403,15 @@ enum LocalSigning {
             AppLog.note("signing: no readable password unlocked Bridgeplay's keychain")
             return try withoutIdentity(promptsAllowed: interactive, body)
         }
+        // codesign does not always find an identity in a keychain outside the user's
+        // search list, --keychain alone is not enough there ("no identity found", and
+        // the installer then silently signs ad hoc). Ours goes first while signing and
+        // the list is put back exactly as it was. The restore is deferred at function
+        // scope: a defer inside the if would already run before the signing below.
+        let originalList = userKeychainList(run: run)
+        let addedOurs = !originalList.isEmpty && !originalList.contains(path)
+        if addedOurs { setUserKeychainList([path] + originalList, run: run) }
+        defer { if addedOurs { setUserKeychainList(originalList, run: run) } }
         return try body(identity)
     }
 

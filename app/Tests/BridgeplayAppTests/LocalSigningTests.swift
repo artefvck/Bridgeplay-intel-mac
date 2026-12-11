@@ -291,6 +291,7 @@ struct LocalSigningTests {
             try Shell.check("/usr/bin/codesign", ["-f", "-s", hash, "--keychain", keychain.path(percentEncoded: false),
                                                   binary.path(percentEncoded: false)])
         }
+        #expect(try Shell.run("/usr/bin/security", ["list-keychains", "-d", "user"]).stdout == searchList)
         let requirement = try Shell.run("/usr/bin/codesign", ["-d", "-r-", binary.path(percentEncoded: false)])
         #expect((requirement.stdout + requirement.stderr).lowercased().contains("h\"\(hash.lowercased())\""))
     }
