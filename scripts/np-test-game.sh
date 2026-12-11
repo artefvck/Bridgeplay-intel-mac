@@ -43,8 +43,12 @@ STEAMAPPS="$SUP/Steam/steamapps"
 # ones on a Mac the app has not migrated yet.
 NP="$SUP/bridgeplay"
 [ -d "$NP" ] || [ ! -d "$SUP/notproton" ] || NP="$SUP/notproton"
-MANIFEST="$STEAMAPPS/appmanifest_${APPID}.acf"
-[ -f "$MANIFEST" ] || { echo "app $APPID is not installed (no $MANIFEST)" >&2; exit 64; }
+MANIFEST=""
+for LIB in "$SUP/Steam" $(sed -n 's/^[[:space:]]*"path"[[:space:]]*"\([^"]*\)"/\1/p' "$SUP/Steam/steamapps/libraryfolders.vdf" 2>/dev/null); do
+  [ -f "$LIB/steamapps/appmanifest_${APPID}.acf" ] && MANIFEST="$LIB/steamapps/appmanifest_${APPID}.acf" && break
+done
+[ -n "$MANIFEST" ] || { echo "app $APPID is not installed (no appmanifest_${APPID}.acf in any library)" >&2; exit 64; }
+LIBAPPS="$(dirname "$MANIFEST")"
 
 acf() { sed -n "s/^[[:space:]]*\"$1\"[[:space:]]*\"\(.*\)\"[[:space:]]*$/\1/p" "$MANIFEST" | head -1; }
 NAME="$(acf name)"
@@ -61,10 +65,10 @@ case ",$WIN_APPS," in
   *",$APPID,"*) ;;
   *) echo "can't confirm $NAME ($APPID) is Windows-only from Steam's platform list; not launching" >&2; exit 64 ;;
 esac
-INSTALLDIR="$STEAMAPPS/common/$(acf installdir)"
-PFX="$STEAMAPPS/compatdata/$APPID/pfx"
+INSTALLDIR="$LIBAPPS/common/$(acf installdir)"
+PFX="$LIBAPPS/compatdata/$APPID/pfx"
 # Each log is read under both names (see legacy_of below).
-RUNLOG="$STEAMAPPS/compatdata/$APPID/bridgeplay-run.log"
+RUNLOG="$LIBAPPS/compatdata/$APPID/bridgeplay-run.log"
 WINELOG="$NP/launchers/$APPID/bridgeplay-wine.log"
 NPLOG="$NP/bridgeplay.log"
 FIXDIR="$NP/gamefixes"
