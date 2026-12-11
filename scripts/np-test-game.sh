@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # np-test-game.sh - launch one Steam game through Bridgeplay, observe it, collect logs.
 #
-#   scripts/np-test-game.sh <appid> [--seconds N] [--backend dxmt|dxvk|wined3d|d3dmetal] [--stop]
+#   scripts/np-test-game.sh <appid> [--seconds N] [--backend dxmt|dxvk|vkd3d|wined3d|d3dmetal] [--stop]
 #
 # Output: compat/runs/<appid>-<UTC timestamp>/ (logs, ps snapshots, result.json).
 # Exit status: 0 running, 1 crashed, 2 no_launch, 64 usage/setup error, 65 stop failed.
@@ -33,7 +33,7 @@ while [ $# -gt 0 ]; do
 done
 [[ "$APPID" =~ ^[0-9]+$ ]] || usage
 [[ "$SECONDS_MAX" =~ ^[0-9]+$ ]] || usage
-case "$BACKEND" in ""|dxmt|dxvk|wined3d|d3dmetal) ;; *) echo "bad backend: $BACKEND" >&2; usage ;; esac
+case "$BACKEND" in ""|dxmt|dxvk|vkd3d|wined3d|d3dmetal) ;; *) echo "bad backend: $BACKEND" >&2; usage ;; esac
 command -v jq >/dev/null || { echo "jq required" >&2; exit 64; }
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
