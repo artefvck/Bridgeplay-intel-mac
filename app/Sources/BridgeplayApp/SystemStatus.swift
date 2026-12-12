@@ -53,6 +53,8 @@ struct StatusSnapshot: Sendable {
     var steamRunningHere = false
     var health: HealthReading = .none
     var recentLaunches: [LastLaunch] = []
+    // The pinned OptiScaler payload is staged (downloaded and hash-verified).
+    var optiScalerStaged = false
 
     static func capture(bundledVersion: String) -> StatusSnapshot {
         let installs = CrossOverSource.discover()
@@ -87,7 +89,8 @@ struct StatusSnapshot: Sendable {
             gptkWaiting: engines.hasWinecx ? nil : WinecxD3DMetal.locate().map { $0.libRoot.path(percentEncoded: false) },
             steamRunningHere: SteamBundle.isRunningForThisUser,
             health: SteamHealthStore.read(installedPatch: SteamHealthStore.patchBuild(deployed: deployed)),
-            recentLaunches: LastLaunch.scan()
+            recentLaunches: LastLaunch.scan(),
+            optiScalerStaged: OptiScaler.isStaged()
         )
     }
 }
@@ -728,6 +731,17 @@ final class SystemStatus {
                 try RunnerSetup.run(from: install, replacingExisting: true) { progress($0.label) }
             }.value
             return await runnerOutcome(result)
+        }
+    }
+
+    // Downloads and hash-verifies the pinned OptiScaler payload so a game can
+    // enable it per game (Frame Generation Engine = OptiScaler) without a
+    // download at launch time. Staging touches no game files.
+    func installOptiScaler() async {
+        guard canInstall else { return }
+        await perform(from: OptiScaler.step, retryAfterStoppingLeftovers: { await self.installOptiScaler() }) { progress in
+            _ = try await OptiScaler.installPayload { progress($0.label) }
+            return String(localized: "OptiScaler is staged. Enable it per game under Frame Generation Engine.")
         }
     }
 

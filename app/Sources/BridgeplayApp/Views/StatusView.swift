@@ -812,6 +812,25 @@ struct StatusView: View {
                 ) { Task { await status.installFreeEngine() } }
             )
         }
+        if !snapshot.optiScalerStaged {
+            StatusRow(
+                title: "OptiScaler",
+                value: String(localized: "DLSS/XeSS upscaling swap inside games (FSR/XeSS), per game. Frame generation stays off by default."),
+                tone: .neutral,
+                action: StatusAction(
+                    label: String(localized: "Download & Set Up"),
+                    isProminent: crossOvers.isEmpty,
+                    help: String(localized: "Download OptiScaler and stage it for per-game use."),
+                    isEnabled: status.canInstall
+                ) { Task { await status.installOptiScaler() } }
+            )
+        } else {
+            StatusRow(
+                title: "OptiScaler",
+                value: String(localized: "\(OptiScaler.current.name) is staged. Enable it per game under Frame Generation Engine."),
+                tone: .ok
+            )
+        }
         activityRow(for: FreeEngine.current.build)
     }
 
