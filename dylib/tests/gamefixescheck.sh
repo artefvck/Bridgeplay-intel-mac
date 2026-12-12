@@ -224,7 +224,7 @@ is "and never runs" "no" "$([ -e "$case_dir/pwned" ] && echo yes || echo no)"
 has "a backtick is rejected" "rejected DXMT_B: a backtick" "$case_dir/log"
 has "double quotes are rejected" "rejected DXMT_C: a backtick" "$case_dir/log"
 has "single quotes are rejected" "rejected DXMT_D: a backtick" "$case_dir/log"
-has "an unknown backend is rejected" "rejected BACKEND: not dxmt, dxvk, wined3d or d3dmetal" "$case_dir/log"
+has "an unknown backend is rejected" "rejected BACKEND: not dxmt, dxvk, wined3d, d3dmetal or vkd3d" "$case_dir/log"
 has "MSYNC must be 0 or 1" "rejected MSYNC: not 0 or 1" "$case_dir/log"
 has "RETINA must be 0 or 1" "rejected RETINA: not 0 or 1" "$case_dir/log"
 has "a bad override order is rejected" "line 17 rejected DLLOVERRIDES: not Wine override syntax" "$case_dir/log"
@@ -287,7 +287,7 @@ new_case
 full_engine
 launch waitforexitandrun "$case_dir/game/game.exe" BRIDGEPLAY_BACKEND=metal
 is "an invalid BRIDGEPLAY_BACKEND falls through to auto" "dxmt" "$(got backend)"
-has "and is logged" "BRIDGEPLAY_BACKEND is not dxmt, dxvk, wined3d or d3dmetal, ignored" "$case_dir/log"
+has "and is logged" "BRIDGEPLAY_BACKEND is not dxmt, dxvk, wined3d, d3dmetal or vkd3d, ignored" "$case_dir/log"
 
 echo "== auto-detect reads the import table"
 new_case
