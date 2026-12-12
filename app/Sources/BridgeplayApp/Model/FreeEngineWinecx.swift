@@ -946,7 +946,7 @@ enum FreeEngineWinecx {
     private static func untar(_ archive: URL, into directory: URL) throws {
         let result = try Shell.run("/usr/bin/tar", [
             "-xf", archive.path(percentEncoded: false), "-C", directory.path(percentEncoded: false),
-        ])
+        ], environment: Shell.tarEnvironment())
         guard result.status == 0 else {
             throw StepFailure(
                 step: step,
