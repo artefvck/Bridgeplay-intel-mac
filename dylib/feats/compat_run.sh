@@ -1202,16 +1202,16 @@ pe_imports_d3d12() {
 # On x86_64 the Vulkan loader enumerates every ICD it finds, so a machine with
 # MacPorts AND Homebrew MoltenVK loads two drivers for one GPU (SCP's Vulkan
 # fallback OOM'd that way: two MoltenVK copies, two physical devices). Pin one
-# ICD unless the user picked one. Preference: /usr/local (Intel Homebrew,
-# usually newest on Intel) over /opt/local (MacPorts) over /opt/homebrew.
+# ICD unless the user picked one. Preference: /opt/local (MacPorts, the
+# managed copy) over /usr/local (often a manual copy) over /opt/homebrew.
 pin_moltenvk_icd() {
   [ "${wine_unix##*/}" = x86_64-unix ] || return 0
   if [ -n "${VK_ICD_FILENAMES:-}" ] || [ -n "${VK_DRIVER_FILES:-}" ]; then
     graphics_log "vulkan: honoring user-set ICD selection"
     return 0
   fi
-  for icd in /usr/local/share/vulkan/icd.d/MoltenVK_icd.json \
-             /opt/local/share/vulkan/icd.d/MoltenVK_icd.json \
+  for icd in /opt/local/share/vulkan/icd.d/MoltenVK_icd.json \
+             /usr/local/share/vulkan/icd.d/MoltenVK_icd.json \
              /opt/homebrew/share/vulkan/icd.d/MoltenVK_icd.json; do
     if [ -f "$icd" ]; then
       VK_ICD_FILENAMES=$icd
