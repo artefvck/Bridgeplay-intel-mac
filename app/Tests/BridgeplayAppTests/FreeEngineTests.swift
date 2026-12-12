@@ -88,21 +88,26 @@ struct FreeEngineTests {
 
     // Builds a tree whose files hash to whatever the test hands in.
     private func release(table: [String: String]) -> FreeEngineRelease {
-        FreeEngineRelease(
+        let d3d11Shipped = table["dxmt-shipped"] ?? table["dxmt-d3d11"]!
+        let renderer = RendererRelease(
+            name: "r", archive: "r", sha256: "", bases: [], tree: "r",
+            files: ["x86_64-windows/d3d11.dll": d3d11Shipped,
+                    "x86_64-windows/winemetal.dll": table["winemetal"]!],
+            natives: ["x86_64-windows/d3d11.dll": table["dxmt-d3d11"]!])
+        let dxvk = BackendRelease(
+            name: "d", archive: "d", sha256: "", bases: [], tree: "d",
+            files: ["x86_64-windows/d3d11.dll": table["dxvk-d3d11"]!])
+        let vkd3dFiles: [String: String] = table["vkd3d-d3d12"].map { ["x64/d3d12.dll": $0] } ?? [:]
+        let vkd3d = BackendRelease(
+            name: "v", archive: "v", sha256: "", bases: [], tree: "v",
+            files: vkd3dFiles)
+        return FreeEngineRelease(
             build: "t", archive: "a", sha256: "", bases: [], bundleName: "T.app", wineTree: "w",
-            renderer: RendererRelease(
-                name: "r", archive: "r", sha256: "", bases: [], tree: "r",
-                files: ["x86_64-windows/d3d11.dll": table["dxmt-shipped"] ?? table["dxmt-d3d11"]!,
-                        "x86_64-windows/winemetal.dll": table["winemetal"]!],
-                natives: ["x86_64-windows/d3d11.dll": table["dxmt-d3d11"]!]),
+            renderer: renderer,
             macDriver: table["mac"]!,
             stock: ["x86_64-windows/d3d11.dll": table["stock-d3d11"]!],
-            dxvk: BackendRelease(
-                name: "d", archive: "d", sha256: "", bases: [], tree: "d",
-                files: ["x86_64-windows/d3d11.dll": table["dxvk-d3d11"]!]),
-            vkd3d: BackendRelease(
-                name: "v", archive: "v", sha256: "", bases: [], tree: "v",
-                files: table["vkd3d-d3d12"].map { ["x64/d3d12.dll": $0] } ?? [:])
+            dxvk: dxvk,
+            vkd3d: vkd3d)
     }
 
     private func hash(_ text: String) -> String { Digest.sha256(of: Data(text.utf8)) }
