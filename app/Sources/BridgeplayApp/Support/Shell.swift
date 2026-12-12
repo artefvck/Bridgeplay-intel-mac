@@ -36,7 +36,32 @@ private final class DataBox: @unchecked Sendable {
     var data = Data()
 }
 
+
 enum Shell {
+    // bsdtar shells out to an external `zstd` for .tar.zst archives (its
+    // libarchive build has no internal zstd), and a Finder-launched app's
+    // PATH carries neither Homebrew nor MacPorts — tar then dies with
+    // "unable to run program zstd -d". Hand tar children an environment
+    // whose PATH includes whichever zstd this Mac has, plus the usual
+    // tool dirs, on top of our own environment.
+    static func tarEnvironment() -> [String: String] {
+        var env = ProcessInfo.processInfo.environment
+        let current = env["PATH"] ?? ""
+        var components = current.split(separator: ":").map(String.init)
+        var extras = ["/usr/local/bin", "/opt/homebrew/bin", "/opt/local/bin"]
+        if let zstdDir = zstdPath.map({ ($0 as NSString).deletingLastPathComponent }) {
+            extras.insert(zstdDir, at: 0)
+        }
+        for dir in extras where !components.contains(dir) {
+            components.append(dir)
+        }
+        env["PATH"] = components.joined(separator: ":")
+        return env
+    }
+
+    static let zstdPath: String? = [
+        "/opt/local/bin/zstd", "/opt/homebrew/bin/zstd", "/usr/local/bin/zstd",
+    ].first { FileManager.default.isExecutableFile(atPath: $0) }
 
     private static let outputDrainTimeout: DispatchTimeInterval = .seconds(10)
 

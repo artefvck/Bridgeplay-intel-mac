@@ -147,7 +147,7 @@ enum SteamRepair {
         try Shell.check("/usr/bin/tar", [
             "-xzf", work.appending(path: bundle.innerArchive).path(percentEncoded: false),
             "-C", work.path(percentEncoded: false),
-        ])
+        ], environment: Shell.tarEnvironment())
 
         let staged = work.appending(path: bundle.bundleName)
         guard files.fileExists(atPath: staged.path(percentEncoded: false)) else {

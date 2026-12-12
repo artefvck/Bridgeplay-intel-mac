@@ -51,7 +51,8 @@ enum CJKFonts {
         try files.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? files.removeItem(at: work) }
         let unpacked = try Shell.run("/usr/bin/tar", ["-xJf", archive.path(percentEncoded: false),
-                                                      "-C", work.path(percentEncoded: false)])
+                                                      "-C", work.path(percentEncoded: false)],
+                                     environment: Shell.tarEnvironment())
         guard unpacked.succeeded else {
             throw StepFailure(step: step, detail: String(localized: "The font download could not be unpacked."))
         }

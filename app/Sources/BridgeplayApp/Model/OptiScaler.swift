@@ -80,7 +80,7 @@ enum OptiScaler {
 
         let result = try Shell.run("/usr/bin/tar", [
             "-xf", archive.path(percentEncoded: false), "-C", staging.path(percentEncoded: false),
-        ])
+        ], environment: Shell.tarEnvironment())
         guard result.status == 0 else {
             throw StepFailure(
                 step: step,
