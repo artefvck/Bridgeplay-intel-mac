@@ -1,3 +1,20 @@
+From 98631a749588a6476a8cb581cbeaeb6ce9446a66 Mon Sep 17 00:00:00 2001
+From: artefvck <artefvck07@gmail.com>
+Date: Sat, 12 Dec 2026 11:23:00 +0700
+Subject: [PATCH 01/12] 0001 dylib arch support (existing series, rebased onto
+ bbcf0fd)
+
+---
+ dylib/core/loader.c         |  6 ++++++
+ dylib/feats/compat.c        |  5 +++++
+ dylib/feats/usershortcuts.c | 10 ++++++++++
+ dylib/hooks/hook_ceg.c      | 10 +++++-----
+ dylib/hooks/hook_compat.c   | 12 ++++++------
+ dylib/hooks/hooks.h         | 26 +++++++++++++++++++++++++-
+ dylib/resolver/anchor.c     | 21 +++++++++++++++++++++
+ dylib/resolver/resolver.c   | 21 +++++++++++++++++++--
+ 8 files changed, 97 insertions(+), 14 deletions(-)
+
 diff --git a/dylib/core/loader.c b/dylib/core/loader.c
 index 773b720..991fbcf 100644
 --- a/dylib/core/loader.c
@@ -17,7 +34,7 @@ index 773b720..991fbcf 100644
      if (pick_latest_sigdb(dir, buf, buf_size) == 0)
          return;
 diff --git a/dylib/feats/compat.c b/dylib/feats/compat.c
-index 33199cc..0a181fb 100644
+index 9fd709b..607db2f 100644
 --- a/dylib/feats/compat.c
 +++ b/dylib/feats/compat.c
 @@ -303,6 +303,10 @@ uint32_t np_compat_enabled_off(void) {
@@ -263,3 +280,6 @@ index 46c5268..9f70b5a 100644
      if (addr < text || addr > text + text_sz - sizeof(uint32_t)) {
          NP_WARN("resolver: '%s' resolved to 0x%lx, outside __TEXT "
                  "0x%lx..0x%lx; rejecting", name, (unsigned long)addr,
+-- 
+2.56.1
+

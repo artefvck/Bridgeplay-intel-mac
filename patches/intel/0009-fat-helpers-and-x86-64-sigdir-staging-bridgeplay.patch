@@ -1,0 +1,97 @@
+From f478119d8500e970488ed07cd531be18cc589a7b Mon Sep 17 00:00:00 2001
+From: artefvck <artefvck07@gmail.com>
+Date: Sat, 12 Dec 2026 12:24:35 +0700
+Subject: [PATCH 09/12] 0009 fat helpers and x86_64 sigdir staging (Bridgeplay
+ 5f46a1f remainder)
+
+---
+ Makefile | 38 +++++++++++++++++++++++++++-----------
+ 1 file changed, 27 insertions(+), 11 deletions(-)
+
+diff --git a/Makefile b/Makefile
+index ba2dbd7..acafb31 100644
+--- a/Makefile
++++ b/Makefile
+@@ -782,15 +782,18 @@ iconmaker: $(ICONMAKER)
+ 
+ $(ICONMAKER): helpers/iconmaker.swift helpers/iconmaker.h dylib/util/peicon.c dylib/util/peicon.h dylib/util/pe.c dylib/util/pe.h helpers/shortcuts.h helpers/shortcuts.c
+ 	@mkdir -p $(OUT_DIR)
+-	$(CC) -c -arch $(ARCH) -mmacosx-version-min=$(MIN_VER) $(AVAIL) -std=c17 -O2 \
+-		-Wall -Wextra -o $(OUT_DIR)/peicon-host.o dylib/util/peicon.c
+-	$(CC) -c -arch $(ARCH) -mmacosx-version-min=$(MIN_VER) $(AVAIL) -std=c17 -O2 \
+-		-Wall -Wextra -o $(OUT_DIR)/pe-host.o dylib/util/pe.c
+-	$(CC) -c -arch $(ARCH) -mmacosx-version-min=$(MIN_VER) $(AVAIL) -std=c17 -O2 \
+-		-Wall -Wextra -o $(OUT_DIR)/shortcuts-host.o helpers/shortcuts.c
+-	swiftc -O -target $(ARCH)-apple-macos$(MIN_VER) \
+-		-framework AppKit -import-objc-header helpers/iconmaker.h \
+-		-o $@ helpers/iconmaker.swift $(OUT_DIR)/peicon-host.o $(OUT_DIR)/pe-host.o $(OUT_DIR)/shortcuts-host.o
++	@for arch in arm64 x86_64; do \
++		$(CC) -c -arch $$arch -mmacosx-version-min=$(MIN_VER) $(AVAIL) -std=c17 -O2 \
++			-Wall -Wextra -o $(OUT_DIR)/peicon-host.$$arch.o dylib/util/peicon.c || exit 1; \
++		$(CC) -c -arch $$arch -mmacosx-version-min=$(MIN_VER) $(AVAIL) -std=c17 -O2 \
++			-Wall -Wextra -o $(OUT_DIR)/pe-host.$$arch.o dylib/util/pe.c || exit 1; \
++		$(CC) -c -arch $$arch -mmacosx-version-min=$(MIN_VER) $(AVAIL) -std=c17 -O2 \
++			-Wall -Wextra -o $(OUT_DIR)/shortcuts-host.$$arch.o helpers/shortcuts.c || exit 1; \
++		swiftc -O -target $$arch-apple-macos$(MIN_VER) \
++			-framework AppKit -import-objc-header helpers/iconmaker.h \
++			-o $@.$$arch helpers/iconmaker.swift $(OUT_DIR)/peicon-host.$$arch.o $(OUT_DIR)/pe-host.$$arch.o $(OUT_DIR)/shortcuts-host.$$arch.o || exit 1; \
++	done
++	lipo -create $@.arm64 $@.x86_64 -output $@
+ 	@echo "==> Built $@"
+ 
+ APPINFO := $(OUT_DIR)/appinfo
+@@ -799,7 +802,10 @@ appinfo: $(APPINFO)
+ 
+ $(APPINFO): helpers/appinfo.swift
+ 	@mkdir -p $(OUT_DIR)
+-	swiftc -O -target $(ARCH)-apple-macos$(MIN_VER) -o $@ $<
++	@for arch in arm64 x86_64; do \
++		swiftc -O -target $$arch-apple-macos$(MIN_VER) -o $@.$$arch $< || exit 1; \
++	done
++	lipo -create $@.arm64 $@.x86_64 -output $@
+ 	@echo "==> Built $@"
+ 
+ OWNLAUNCH := $(OUT_DIR)/ownlaunch
+@@ -809,7 +815,10 @@ ownlaunch: $(OWNLAUNCH)
+ # Hardened so the Steam Overlay and plugins don't load into ownlaunch before the game.
+ $(OWNLAUNCH): helpers/ownlaunch.c
+ 	@mkdir -p $(OUT_DIR)
+-	$(CC) -O2 -arch $(ARCH) -mmacosx-version-min=$(MIN_VER) -Wall -Wextra -o $@ $<
++	@for arch in arm64 x86_64; do \
++		$(CC) -O2 -arch $$arch -mmacosx-version-min=$(MIN_VER) -Wall -Wextra -o $@.$$arch $< || exit 1; \
++	done
++	lipo -create $@.arm64 $@.x86_64 -o $@
+ 	codesign -f -s - --options runtime $@
+ 	@echo "==> Built $@"
+ 
+@@ -855,6 +864,11 @@ sigdb-install:
+ 	@mkdir -p "$(SUPPORT_DIR)/signatures/macos.arm64"
+ 	cp -f signatures/macos.arm64/*.json "$(SUPPORT_DIR)/signatures/macos.arm64/"
+ 	@echo "==> Installed: $(SUPPORT_DIR)/signatures/macos.arm64"
++	@if [ -d signatures/macos.x86_64 ]; then \
++		mkdir -p "$(SUPPORT_DIR)/signatures/macos.x86_64"; \
++		cp -f signatures/macos.x86_64/*.json "$(SUPPORT_DIR)/signatures/macos.x86_64/"; \
++		echo "==> Installed: $(SUPPORT_DIR)/signatures/macos.x86_64"; \
++	fi
+ 
+ LAUNCHABLE_BUNDLES := $(HOME)/Desktop/NotProton.app /Applications/NotProton.app
+ 
+@@ -905,6 +919,7 @@ fonts:
+ 
+ app-payload: $(TARGET) $(OVERLAY_SHIM) $(PLUGIN_HOST) $(NPLOAD) $(ICONMAKER) $(APPINFO) $(OWNLAUNCH)
+ 	@mkdir -p "$(APP_PAYLOAD)/signatures/macos.arm64"
++	@if [ -d signatures/macos.x86_64 ]; then mkdir -p "$(APP_PAYLOAD)/signatures/macos.x86_64"; fi
+ 	@mkdir -p "$(APP_PAYLOAD)/bridge"
+ 	cp -f $(TARGET) "$(APP_PAYLOAD)/notproton.dylib"
+ 	cp -f $(OVERLAY_SHIM) "$(APP_PAYLOAD)/overlay-shim.dylib"
+@@ -914,6 +929,7 @@ app-payload: $(TARGET) $(OVERLAY_SHIM) $(PLUGIN_HOST) $(NPLOAD) $(ICONMAKER) $(A
+ 	cp -f $(OWNLAUNCH) "$(APP_PAYLOAD)/ownlaunch"
+ 	cp -f dylib/feats/compat_run.sh "$(APP_PAYLOAD)/run"
+ 	cp -f signatures/macos.arm64/*.json "$(APP_PAYLOAD)/signatures/macos.arm64/"
++	@if [ -d signatures/macos.x86_64 ]; then cp -f signatures/macos.x86_64/*.json "$(APP_PAYLOAD)/signatures/macos.x86_64/"; fi
+ 	@set -e; for spec in $(BRIDGE_FILES); do \
+ 		src="$${spec%%:*}"; dst="$(APP_PAYLOAD)/bridge/$${spec##*:}"; \
+ 		if [ -f "$$src" ]; then cp -f "$$src" "$$dst"; \
+-- 
+2.56.1
+

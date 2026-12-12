@@ -1,0 +1,246 @@
+From bcb2987d36bb5e11765bfe1c1b03b3975a46b63e Mon Sep 17 00:00:00 2001
+From: artefvck <artefvck07@gmail.com>
+Date: Sat, 12 Dec 2026 11:57:28 +0700
+Subject: [PATCH 08/12] 0008 x86_64 signature database for Steam build
+ 1794536281 (Bridgeplay e0366d5, verified 24/24 sole-match locally)
+
+---
+ dylib/resolver/anchor.c                 |   7 +-
+ signatures/macos.x86_64/1794536281.json | 207 ++++++++++++++++++++++++
+ 2 files changed, 211 insertions(+), 3 deletions(-)
+ create mode 100644 signatures/macos.x86_64/1794536281.json
+
+diff --git a/dylib/resolver/anchor.c b/dylib/resolver/anchor.c
+index 6e278f6..7071894 100644
+--- a/dylib/resolver/anchor.c
++++ b/dylib/resolver/anchor.c
+@@ -128,9 +128,10 @@ uintptr_t np_rtti_vptr(const struct mach_header_64 *mh, intptr_t slide,
+ // walker yet. Resolution on Intel Steam is therefore AOB-only: every signature in
+ // signatures/macos.x86_64/ must carry an aob_hex, and the resolver still requires a sole
+ // match at a known function start. The RTTI pass above the guard is arch-neutral (it
+-// walks data, not code), so it serves both slices. Until a macos.x86_64 database exists
+-// the x86_64 slice registers the compat tools and installs no steamclient hooks, by the
+-// loader's fail-soft design.
++// walks data, not code), so it serves both slices. The x86_64 database (build
++// 1794536281) now resolves the steamclient/steamui signatures by pattern; a future
++// Steam build needs a new file there, and until one exists that slice's loader
++// fail-soft keeps its steamclient hooks off (never guesses an address).
+ uintptr_t np_locate_anchor(const struct mach_header_64 *mh, intptr_t slide,
+                             uintptr_t text_base, size_t text_size,
+                             const np_anchor_t *anchor) {
+diff --git a/signatures/macos.x86_64/1794536281.json b/signatures/macos.x86_64/1794536281.json
+new file mode 100644
+index 0000000..45b1a6b
+--- /dev/null
++++ b/signatures/macos.x86_64/1794536281.json
+@@ -0,0 +1,207 @@
++{
++  "schema_version": 3,
++  "profile_version": 1,
++  "arch": "x86_64",
++  "platform": "macos",
++  "steam_build": 1794536281,
++  "steam_build_date": "",
++  "signatures": [
++    {
++      "name": "CCompatManager::Init",
++      "aob_hex": "55 48 89 E5 41 57 41 56 41 55 41 54 53 ?? ?? ?? ?? 48 89 FB 48 8B 05 ?? ?? ?? ?? 48 8B 00 48 89 45 D0 4C 8D 7D B0 ?? ?? ?? ?? ?? ?? ??",
++      "anchor": {
++        "kind": "aob"
++      },
++      "func_addr_this_build": "0x67518a"
++    },
++    {
++      "name": "CCompatManager::BIsCompatibilityToolEnabled",
++      "aob_hex": "55 48 89 E5 41 57 41 56 53 ?? ?? ?? ?? 41 89 F6 48 89 FB 89 75 E4 48 8B 05 ?? ?? ?? ??",
++      "anchor": {
++        "kind": "aob"
++      },
++      "func_addr_this_build": "0x66d1f0"
++    },
++    {
++      "name": "CCompatManager::YldRegisterTool",
++      "aob_hex": "55 48 89 E5 41 57 41 56 41 55 41 54 53 ?? ?? ?? ?? 49 89 F6 49 89 FD 48 8B 05 ?? ?? ?? ?? 83 38 00 ?? ?? 48 8D 3D ?? ?? ?? ?? 48 8D 55 B0 BE 04 00 00 00 E8 ?? ?? ?? ??",
++      "anchor": {
++        "kind": "aob"
++      },
++      "func_addr_this_build": "0x671374"
++    },
++    {
++      "name": "CCompatManager::GetOSListOverrideForApp.oslist_gate",
++      "aob_hex": "31 D2 E8 ?? ?? ?? ?? 85 C0 0F 95 C1 83 F8 02 0F 95 C0 44 08 E0 84 C1 ?? ??",
++      "anchor": {
++        "kind": "aob"
++      },
++      "match_offset": -7,
++      "func_addr_this_build": "0x66ccc0"
++    },
++    {
++      "name": "CCompatManager::ResolveCompatToolForApp.local_redirect",
++      "aob_hex": "49 89 07 48 85 C0 0F 84 ?? ?? ?? ?? 8B 70 68 85 F6 0F 84 ?? ?? ?? ?? 48 8D 05 ?? ?? ?? ??",
++      "anchor": {
++        "kind": "aob"
++      },
++      "match_offset": -12,
++      "func_addr_this_build": "0x66ce14"
++    },
++    {
++      "name": "CAppManager::TerminateProcessByPid",
++      "aob_hex": "55 48 89 E5 41 57 41 56 41 55 41 54 53 50 4D 89 C5 41 89 CC 41 89 D7 41 89 F6",
++      "anchor": {
++        "kind": "aob"
++      },
++      "func_addr_this_build": "0x12acb02"
++    },
++    {
++      "name": "CCompatManager::FindToolForTargetApp",
++      "aob_hex": "55 48 89 E5 41 57 41 56 41 54 53 ?? ?? ?? ?? 89 75 D8 80 BF 10 08 00 00 01",
++      "anchor": {
++        "kind": "aob"
++      },
++      "func_addr_this_build": "0x66c832"
++    },
++    {
++      "name": "CCompatManager::GetValidPlatforms",
++      "aob_hex": "55 48 89 E5 41 57 41 56 41 55 41 54 53 50 89 F3 49 89 FC 48 8D 05 ?? ?? ?? ??",
++      "anchor": {
++        "kind": "aob"
++      },
++      "func_addr_this_build": "0x66b1d2"
++    },
++    {
++      "name": "CWebUIJobDispatcher::RegisterHandler",
++      "aob_hex": "55 48 89 E5 41 57 41 56 53 50 49 89 F6 48 89 FB 48 8B 06 48 8B 00 48 8D 75 E0",
++      "anchor": {
++        "kind": "aob"
++      },
++      "func_addr_this_build": "0x9099c"
++    },
++    {
++      "name": "CWebUITransport::DispatchJob",
++      "aob_hex": "55 48 89 E5 41 57 41 56 41 55 41 54 53 ?? ?? ?? ?? ?? ?? ?? 49 89 F6 48 89 FB 48 8B 05 ?? ?? ?? ?? 48 8B 00 48 89 45 D0 48 8D BD 50 FE FF FF E8 ?? ?? ?? ?? 80 BD 6B FE FF FF 00",
++      "anchor": {
++        "kind": "aob"
++      },
++      "func_addr_this_build": "0x90b58"
++    },
++    {
++      "name": "CWebUIMsgJob::SendResponse",
++      "aob_hex": "55 48 89 E5 41 56 53 48 89 F3 49 89 FE 48 8B 7E 18 48 85 FF 0F 84 ?? ?? ?? ??",
++      "anchor": {
++        "kind": "aob"
++      },
++      "func_addr_this_build": "0x91024"
++    },
++    {
++      "name": "CCompatManager::SetCompatToolMapping",
++      "aob_hex": "55 48 89 E5 41 57 41 56 41 55 41 54 53 50 49 89 CE 49 89 D7 48 89 FB 85 F6",
++      "anchor": {
++        "kind": "aob"
++      },
++      "func_addr_this_build": "0x66c5ea"
++    },
++    {
++      "name": "CCompatManager::InternalSpecifyCompatTool",
++      "aob_hex": "55 48 89 E5 41 57 41 56 41 55 41 54 53 ?? ?? ?? ?? 45 89 C7 49 89 CC 49 89 D5 41 89 F6 48 89 FB",
++      "anchor": {
++        "kind": "aob"
++      },
++      "func_addr_this_build": "0x66b6fe"
++    },
++    {
++      "name": "CCompatManager::YldCheckIfAppNeedsPlatformCompatibility",
++      "aob_hex": "55 48 89 E5 41 57 41 56 41 55 41 54 53 ?? ?? ?? ?? 41 89 F7 48 89 FB 4C 8B 35 ?? ?? ?? ??",
++      "anchor": {
++        "kind": "aob"
++      },
++      "func_addr_this_build": "0x672370"
++    },
++    {
++      "name": "CCompatManager::SetAppPlatformOverride",
++      "aob_hex": "55 48 89 E5 41 57 41 56 41 55 41 54 53 ?? ?? ?? ?? 48 89 4D C8 49 89 D7 48 89 FB 89 75 D4 48 8B 05 ?? ?? ?? ??",
++      "anchor": {
++        "kind": "aob"
++      },
++      "func_addr_this_build": "0x672be0"
++    },
++    {
++      "name": "CCompatManager::LaunchLogOnCompatProcessingJob",
++      "aob_hex": "55 48 89 E5 53 50 48 89 FB C6 87 11 08 00 00 01 48 8B BF 00 03 00 00 48 8B 87 68 39 00 00",
++      "anchor": {
++        "kind": "aob"
++      },
++      "func_addr_this_build": "0x67430e"
++    },
++    {
++      "name": "CCompatManager::FindMapping",
++      "aob_hex": "55 48 89 E5 ?? ?? ?? ?? 89 75 FC 85 F6 ?? ?? ?? ?? ?? ?? ?? ?? ?? 48 8D 75 FC",
++      "anchor": {
++        "kind": "aob"
++      },
++      "func_addr_this_build": "0x66c9fa"
++    },
++    {
++      "name": "CCompatManager::GetWildcardMapping",
++      "aob_hex": "55 48 89 E5 41 57 41 56 41 54 53 ?? ?? ?? ?? 85 F6 0F 84 ?? ?? ?? ?? 41 89 F6",
++      "anchor": {
++        "kind": "aob"
++      },
++      "func_addr_this_build": "0x66ca62"
++    },
++    {
++      "name": "CCompatManager::WindowsOnlyLookup",
++      "aob_hex": "55 48 89 E5 41 57 41 56 41 55 41 54 53 ?? ?? ?? ?? 83 7F 44 00 0F 84 ?? ?? ?? ?? 49 89 F6 49 89 FF",
++      "anchor": {
++        "kind": "aob"
++      },
++      "func_addr_this_build": "0x66cf7c"
++    },
++    {
++      "name": "CUserShortcuts::SetShortcutExe",
++      "aob_hex": "55 48 89 E5 41 57 41 56 53 50 48 89 CB 89 F0 49 89 FE 8B 7F 38 83 FF FF",
++      "anchor": {
++        "kind": "aob"
++      },
++      "func_addr_this_build": "0xafffac"
++    },
++    {
++      "name": "LaunchBuilder::SteamVRSupportCheck",
++      "aob_hex": "55 48 89 E5 41 56 53 89 F3 48 8B 07 FF 50 50 84 C0 ?? ?? 48 8D 05 ?? ?? ?? ??",
++      "anchor": {
++        "kind": "aob"
++      },
++      "func_addr_this_build": "0xb23bde"
++    },
++    {
++      "module": "steamui.dylib",
++      "name": "steamui::ShortcutExtensionMatches",
++      "aob_hex": "55 48 89 E5 53 50 48 89 F3 48 8B 3F E8 ?? ?? ?? ?? 48 85 C0 ?? ?? 48 8B 33",
++      "anchor": {
++        "kind": "aob"
++      },
++      "func_addr_this_build": "0xa2055"
++    },
++    {
++      "module": "steamui.dylib",
++      "name": "steamui::ShortcutIconRender",
++      "aob_hex": "55 48 89 E5 41 57 41 56 41 55 41 54 53 ?? ?? ?? ?? 41 89 F7 49 89 FE E8 ?? ?? ?? ??",
++      "anchor": {
++        "kind": "aob"
++      },
++      "func_addr_this_build": "0xa21d3"
++    },
++    {
++      "module": "steamui.dylib",
++      "name": "steamui::ShortcutCreate",
++      "aob_hex": "55 48 89 E5 41 57 41 56 41 55 41 54 53 ?? ?? ?? ?? ?? ?? ?? B3 01 83 7F 3C 20",
++      "anchor": {
++        "kind": "aob"
++      },
++      "func_addr_this_build": "0x556550"
++    }
++  ]
++}
+-- 
+2.56.1
+

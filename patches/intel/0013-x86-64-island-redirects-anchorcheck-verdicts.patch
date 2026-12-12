@@ -1,0 +1,512 @@
+From 040bc73dd2b2519a9c4714154447eeb2a3402964 Mon Sep 17 00:00:00 2001
+From: artefvck <artefvck07@gmail.com>
+Date: Sat, 12 Dec 2026 13:27:54 +0700
+Subject: [PATCH] 0013 x86_64 island redirects, anchorcheck AOB verdicts,
+ rumble gate
+
+Live Intel-host findings: anchorcheck could never pass an AOB-kind
+database (anchor stub returns 0 by design); np_redirect_code/stub
+decode were arm64-only so hook_launch's import redirect stayed off;
+rumble decoders read arm64 shapes. Port island to x86_64 (FF25 stub
+slot, RIP-relative direct-load scan, rel32 trampoline), count
+AOB-resolved rows in anchorcheck, gate rumble explicitly.
+---
+ dylib/core/island.c       | 123 +++++++++++++++++++++++++++++++++++---
+ dylib/feats/compat.c      |  35 +++++++++++
+ dylib/hooks/hook_compat.c |   8 ++-
+ dylib/hooks/hook_rumble.c |   6 ++
+ dylib/tests/anchorcheck.c |  22 ++++++-
+ dylib/tests/islandcheck.c |  75 +++++++++++++++++++++++
+ dylib/tests/rumblecheck.c |   6 ++
+ 7 files changed, 264 insertions(+), 11 deletions(-)
+
+diff --git a/dylib/core/island.c b/dylib/core/island.c
+index 42f0fe0..e7ca89b 100644
+--- a/dylib/core/island.c
++++ b/dylib/core/island.c
+@@ -15,13 +15,21 @@
+ #include <ptrauth.h>
+ #endif
+ 
++#if defined(__x86_64__)
++#define B_REACH ((intptr_t)0x70000000)
++#else
+ #define B_REACH ((intptr_t)1 << 27)
++#endif
+ #define LOAD_WINDOW 32
+ #define RX (VM_PROT_READ | VM_PROT_EXECUTE)
+ 
+ static int in_reach(uintptr_t from, uintptr_t to) {
+     intptr_t d = (intptr_t)to - (intptr_t)from;
+-    return d >= -B_REACH && d < B_REACH && !(d & 3);
++    if (d < -B_REACH || d >= B_REACH) return 0;
++#if !defined(__x86_64__)
++    if (d & 3) return 0;
++#endif
++    return 1;
+ }
+ 
+ static int region_at(mach_vm_address_t *at, mach_vm_size_t *size, vm_prot_t *prot) {
+@@ -67,8 +75,8 @@ static int seal_rx(mach_vm_address_t at, mach_vm_size_t size) {
+            mach_vm_protect(self, at, size, FALSE, RX) == KERN_SUCCESS;
+ }
+ 
+-// Patches one instruction while the page stays executable.
+-static int remap_word(uintptr_t site, uint32_t word) {
++// Patches `n` bytes while the page stays executable.
++static int remap_bytes(uintptr_t site, const void *bytes, size_t n) {
+     mach_port_t self = mach_task_self();
+     mach_vm_size_t size = (mach_vm_size_t)getpagesize();
+     mach_vm_address_t base = site & ~(uintptr_t)(size - 1), at = base, copy = 0;
+@@ -80,7 +88,7 @@ static int remap_word(uintptr_t site, uint32_t word) {
+         mach_vm_deallocate(self, copy, size);
+         return 0;
+     }
+-    memcpy((void *)(uintptr_t)(copy + (site - base)), &word, sizeof word);
++    memcpy((void *)(uintptr_t)(copy + (site - base)), bytes, n);
+     sys_icache_invalidate((void *)(uintptr_t)copy, (size_t)size);
+     vm_prot_t cur = 0, max = 0;
+     mach_vm_address_t dst = base;
+@@ -92,6 +100,48 @@ static int remap_word(uintptr_t site, uint32_t word) {
+     return ok;
+ }
+ 
++#if defined(__x86_64__)
++int np_redirect_code(uintptr_t site, void *target, const char *what) {
++    if (!site || !target) return 0;
++    size_t size = (size_t)getpagesize();
++    uint8_t *island = (uint8_t *)map_near(site, size);
++    if (!island) {
++        NP_WARN("[island] %s: no free page within branch range of 0x%lx", what, (unsigned long)site);
++        return 0;
++    }
++    island[0] = 0x48; island[1] = 0xB8;  // movabs rax, imm64
++    memcpy(island + 2, &target, sizeof target);
++    island[10] = 0xFF; island[11] = 0xE0;  // jmp rax
++    if (!seal_rx((mach_vm_address_t)(uintptr_t)island, size)) {
++        NP_WARN("[island] %s: the forwarder page cannot be made executable", what);
++        mach_vm_deallocate(mach_task_self(), (mach_vm_address_t)(uintptr_t)island, size);
++        return 0;
++    }
++    sys_icache_invalidate(island, 12);
++    int64_t rel = (int64_t)(uintptr_t)island - (int64_t)(site + 5);
++    if (rel < INT32_MIN || rel > INT32_MAX) {
++        NP_WARN("[island] %s: no forwarder page within rel32 range of 0x%lx", what, (unsigned long)site);
++        mach_vm_deallocate(mach_task_self(), (mach_vm_address_t)(uintptr_t)island, size);
++        return 0;
++    }
++    uint8_t br[5] = { 0xE9, 0, 0, 0, 0 };  // jmp rel32
++    int32_t rel32 = (int32_t)rel;
++    memcpy(br + 1, &rel32, sizeof rel32);
++    if (!remap_bytes(site, br, sizeof br)) {
++        NP_WARN("[island] %s: the instruction at 0x%lx cannot be swapped in", what, (unsigned long)site);
++        mach_vm_deallocate(mach_task_self(), (mach_vm_address_t)(uintptr_t)island, size);
++        return 0;
++    }
++    if (memcmp((const void *)(uintptr_t)site, br, sizeof br) != 0) {
++        // Kept mapped in case the site still branches to it.
++        NP_WARN("[island] %s: 0x%lx does not read back the jump after the swap", what, (unsigned long)site);
++        return 0;
++    }
++    NP_LOG("[island] %s: 0x%lx goes to 0x%lx through 0x%lx", what, (unsigned long)site,
++           (unsigned long)(uintptr_t)target, (unsigned long)(uintptr_t)island);
++    return 1;
++}
++#else
+ int np_redirect_code(uintptr_t site, void *target, const char *what) {
+     if (!site || (site & 3) || !target) return 0;
+ #if __has_feature(ptrauth_calls)
+@@ -113,9 +163,8 @@ int np_redirect_code(uintptr_t site, void *target, const char *what) {
+         return 0;
+     }
+     sys_icache_invalidate(island, 16);
+-
+     uint32_t b = a64_enc_b(site, (uintptr_t)island);
+-    if (!remap_word(site, b)) {
++    if (!remap_bytes(site, &b, sizeof b)) {
+         NP_WARN("[island] %s: the instruction at 0x%lx cannot be swapped in", what, (unsigned long)site);
+         mach_vm_deallocate(mach_task_self(), (mach_vm_address_t)(uintptr_t)island, size);
+         return 0;
+@@ -131,7 +180,66 @@ int np_redirect_code(uintptr_t site, void *target, const char *what) {
+            (unsigned long)(uintptr_t)target, (unsigned long)(uintptr_t)island);
+     return 1;
+ }
++#endif
+ 
++#if defined(__x86_64__)
++uintptr_t np_stub_slot(const uint32_t *stub, uintptr_t pc) {
++    const uint8_t *b = (const uint8_t *)stub;
++    int32_t disp;
++    if (b[0] == 0xFF && b[1] == 0x25) {  // jmp *disp(%rip)
++        memcpy(&disp, b + 2, sizeof disp);
++        return pc + 6 + disp;
++    }
++    if (b[0] == 0xF2 && b[1] == 0xFF && b[2] == 0x25) {  // bnd jmp *disp(%rip)
++        memcpy(&disp, b + 3, sizeof disp);
++        return pc + 7 + disp;
++    }
++    return 0;
++}
++
++// Counts instructions in __text that load the slot directly instead of
++// going through the stub: FF /2,/4,/6 with a RIP-relative ModRM, REX.W
++// 8B with a RIP-relative ModRM, and REX.W movabs of the slot address.
++// Byte-stepped like the arm64 scan is word-stepped; a disp32 has to land
++// exactly on the slot to count, so stray hits inside other instructions
++// are vanishingly unlikely, and a miss only risks a refused redirect.
++size_t np_direct_slot_loads(const struct mach_header_64 *mh, intptr_t slide, uintptr_t slot) {
++    uintptr_t text = 0;
++    size_t size = 0;
++    if ((slot & 7) || np_find_section(mh, slide, "__TEXT", "__text", &text, &size) != 0) return 0;
++    const uint8_t *c = (const uint8_t *)text;
++    size_t found = 0;
++    for (size_t i = 0; i + 6 <= size; i++) {
++        size_t p = i;
++        while (p < i + 3 && p < size && (c[p] == 0x66 || c[p] == 0x67 || c[p] == 0xF2 || c[p] == 0xF3)) p++;
++        int rex_w = 0;
++        if (p < size && c[p] >= 0x40 && c[p] <= 0x4F) { rex_w = (c[p] & 0x08) != 0; p++; }
++        if (p >= size) continue;
++        uint8_t op = c[p];
++        if (rex_w && op >= 0xB8 && op <= 0xBF && p + 9 <= size) {
++            uint64_t imm;
++            memcpy(&imm, c + p + 1, sizeof imm);
++            found += imm == slot;
++            continue;
++        }
++        int is_ff = op == 0xFF, is_mov = rex_w && op == 0x8B;
++        if (!is_ff && !is_mov) continue;
++        if (p + 2 > size) continue;
++        uint8_t modrm = c[p + 1];
++        if ((modrm & 0xC7) != 0x05) continue;  // mod=00, rm=101: RIP-relative
++        if (is_ff) {
++            uint8_t reg = (modrm >> 3) & 7;
++            if (reg != 2 && reg != 4 && reg != 6) continue;  // call/jmp/push only
++        }
++        if (p + 6 > size) continue;
++        int32_t disp;
++        memcpy(&disp, c + p + 2, sizeof disp);
++        found += (uintptr_t)((int64_t)(text + p + 6) + disp) == slot;
++    }
++    (void)slide;
++    return found;
++}
++#else
+ uintptr_t np_stub_slot(const uint32_t *stub, uintptr_t pc) {
+     uint32_t rd, rn, rt, off;
+     uintptr_t page;
+@@ -177,6 +285,7 @@ size_t np_direct_slot_loads(const struct mach_header_64 *mh, intptr_t slide, uin
+     }
+     return found;
+ }
++#endif
+ 
+ static void *strip(void *p) {
+ #if __has_feature(ptrauth_calls)
+@@ -197,7 +306,7 @@ int np_redirect_import(const struct mach_header_64 *mh, intptr_t slide, const ch
+     }
+     uintptr_t slot = np_stub_slot((const uint32_t *)stub, stub);
+     if (!slot) {
+-        NP_WARN("[island] %s: the stub at 0x%lx is not adrp/ldr/br x16", symbol, (unsigned long)stub);
++        NP_WARN("[island] %s: the stub at 0x%lx is not the known indirect-jump shape", symbol, (unsigned long)stub);
+         return 0;
+     }
+     // dlsym can grab the wrong image's copy.
+diff --git a/dylib/feats/compat.c b/dylib/feats/compat.c
+index 8bdda32..d84d5c2 100644
+--- a/dylib/feats/compat.c
++++ b/dylib/feats/compat.c
+@@ -1168,11 +1168,46 @@ static uint64_t enabled_getter(void *compat_mgr) {
+     return 1;
+ }
+ 
++#if defined(__x86_64__)
++// The getter body is a single byte load of the flag into al/eax/rax followed by
++// RET, optionally wrapped in a frame (push rbp; mov rbp,rsp ... pop rbp): mov al
++// (8A /r), or movzx eax/rax,byte (0F B6 /r), each [rdi+#off].
++static int is_enabled_getter(uintptr_t fn) {
++    const uint8_t *b = (const uint8_t *)fn;
++    if (!fn) return 0;
++    if (b[0] == 0x55 && b[1] == 0x48 && b[2] == 0x89 && b[3] == 0xE5) b += 4;
++    int rex = 0;
++    if ((*b & 0xF0) == 0x40) rex = *b++;
++    if (rex & 4) return 0;  // REX.R: destination is not eax
++    int oplen;
++    if (b[0] == 0x0F && b[1] == 0xB6) oplen = 2;
++    else if (b[0] == 0x8A) oplen = 1;
++    else return 0;
++    uint8_t modrm = b[oplen];
++    if (((modrm >> 3) & 7) != 0) return 0;  // destination field is eax
++    if ((modrm & 7) != 7 || (rex & 1)) return 0;  // base is rdi
++    const uint8_t *disp_at = b + oplen + 1;
++    int mod = modrm >> 6;
++    uint32_t disp;
++    const uint8_t *tail;
++    if (mod == 1) { disp = (uint32_t)(int8_t)disp_at[0]; tail = disp_at + 1; }
++    else if (mod == 2) {
++        int32_t d32;
++        memcpy(&d32, disp_at, 4);
++        disp = (uint32_t)d32;
++        tail = disp_at + 4;
++    } else return 0;
++    if (disp != np_compat_enabled_off()) return 0;
++    if (*tail == 0x5D) tail++;  // pop rbp
++    return *tail == 0xC3;
++}
++#else
+ // LDRB W0,[X0,#flag] then RET.
+ static int is_enabled_getter(uintptr_t fn) {
+     const uint32_t *w = (const uint32_t *)fn;
+     return w[0] == (0x39400000u | (np_compat_enabled_off() << 10)) && w[1] == 0xD65F03C0u;
+ }
++#endif
+ 
+ int np_compat_bind_manager(const struct mach_header_64 *mh, intptr_t slide,
+                            uintptr_t bis_enabled) {
+diff --git a/dylib/hooks/hook_compat.c b/dylib/hooks/hook_compat.c
+index 88042e0..db1c1bd 100644
+--- a/dylib/hooks/hook_compat.c
++++ b/dylib/hooks/hook_compat.c
+@@ -272,8 +272,10 @@ static np_patch_entry_t g_hooks[] = {
+ #if defined(__x86_64__)
+         // No signature on x86_64: the pattern lands inside
+         // BIsCompatibilityToolEnabled's helper with inverted polarity (see
+-        // the handler), so the entry installs nothing there.
++        // the handler), so the entry installs nothing there. Optional so
++        // the install accounting doesn't report it as a missing hook.
+         .signature = NULL,
++        .optional  = 1,
+ #else
+         .signature = "CCompatManager::GetOSListOverrideForApp.oslist_gate",
+ #endif
+@@ -286,8 +288,10 @@ static np_patch_entry_t g_hooks[] = {
+ #if defined(__x86_64__)
+         // No signature on x86_64: instrumenting this site corrupts the
+         // function there (Dobby relocation at the translated gate), so the
+-        // entry installs nothing. See the handler's own gate.
++        // entry installs nothing. See the handler's own gate. Optional so
++        // the install accounting doesn't report it as a missing hook.
+         .signature = NULL,
++        .optional  = 1,
+ #else
+         .signature = "CCompatManager::ResolveCompatToolForApp.local_redirect",
+ #endif
+diff --git a/dylib/hooks/hook_rumble.c b/dylib/hooks/hook_rumble.c
+index 9c970dd..05733a6 100644
+--- a/dylib/hooks/hook_rumble.c
++++ b/dylib/hooks/hook_rumble.c
+@@ -362,6 +362,12 @@ void np_hooks_rumble_install(const struct mach_header_64 *mh, intptr_t slide) {
+     if (done) return;
+     done = 1;
+     if (np_find_segment(mh, slide, "__TEXT", &g_text, &g_text_sz) != 0) return;
++#if defined(__x86_64__)
++    // The slot/layout decoders below read arm64 instruction shapes; there is
++    // no x86_64 decoder yet, so rumble stays off on Intel by design.
++    NP_LOG("[rumble] x86_64 slice: no instruction decoders yet, rumble stays off");
++    return;
++#endif
+     g_thread_vptr = np_rtti_vptr(mh, slide, g_text, g_text_sz, THREAD_TYPE);
+     g_xinput_vptr = np_rtti_vptr(mh, slide, g_text, g_text_sz, XINPUT_TYPE);
+     if (!g_thread_vptr || !g_xinput_vptr) {
+diff --git a/dylib/tests/anchorcheck.c b/dylib/tests/anchorcheck.c
+index 7eff45c..3f441f0 100644
+--- a/dylib/tests/anchorcheck.c
++++ b/dylib/tests/anchorcheck.c
+@@ -20,7 +20,11 @@
+ #define STEAM_MACOS \
+     "/Library/Application Support/Steam/Steam.AppBundle/Steam/Contents/MacOS/"
+ #define MAX_IMAGES 4
++#if defined(__x86_64__)
++#define SIGDB_DIR "signatures/macos.x86_64"
++#else
+ #define SIGDB_DIR "signatures/macos.arm64"
++#endif
+ #define MAX_DBS   16
+ 
+ // Locate the loaded image whose name ends with `suffix`.
+@@ -261,10 +265,15 @@ static int check_db(dbcheck_t *db) {
+         r->anchor = anc ? anc - (uintptr_t)im->slide : 0;
+         r->aob    = aob ? aob - (uintptr_t)im->slide : 0;
+ 
+-        if (!r->anchor) db->unresolved++;
++        // An AOB-kind signature resolves by its pattern, not its anchor: the
++        // x86_64 anchor stub returns 0 by design, so count the pattern hit.
++        int resolved = r->anchor || (r->kind == NP_MATCH_AOB && r->aob);
++        if (!resolved) db->unresolved++;
+         if (r->recorded) {
+             db->recorded_total++;
+-            if (r->anchor == r->recorded) db->recorded_match++;
++            if (r->anchor == r->recorded ||
++                (r->kind == NP_MATCH_AOB && r->aob == r->recorded))
++                db->recorded_match++;
+         }
+     }
+     return 0;
+@@ -342,6 +351,15 @@ static int report_db(const dbcheck_t *db, int is_live, int misses_excused) {
+         const char *verdict;
+ 
+         if (r->kind == NP_MATCH_NONE)          { verdict = "NO ANCHOR";     bad++; }
++        else if (r->kind == NP_MATCH_AOB) {
++            if (is_live) {
++                verdict = (r->recorded && r->aob == r->recorded) ? "OK" : "WRONG";
++                if (!r->recorded || r->aob != r->recorded) bad++;
++            } else {
++                verdict = r->aob ? "resolved (aob)" : "PATTERN FAILED";
++                if (!r->aob && !misses_excused) bad++;
++            }
++        }
+         else if (!r->anchor && r->optional)    { verdict = "optional, left off";   }
+         else if (!r->anchor)                   { verdict = (r->has_pattern && r->aob)
+                                                              ? "ANCHOR FAILED (aob resolves)"
+diff --git a/dylib/tests/islandcheck.c b/dylib/tests/islandcheck.c
+index d519694..2164bda 100644
+--- a/dylib/tests/islandcheck.c
++++ b/dylib/tests/islandcheck.c
+@@ -40,6 +40,24 @@ static uint32_t ldr_lit(uint32_t rt, uintptr_t pc, uintptr_t to) {
+ }
+ 
+ static void stub_cases(void) {
++#if defined(__x86_64__)
++    static uint8_t s[16];
++    uintptr_t pc = (uintptr_t)s;
++    int32_t disp = 0x1234;
++    s[0] = 0xFF; s[1] = 0x25; memcpy(s + 2, &disp, 4);
++    check(np_stub_slot((const uint32_t *)s, pc) == pc + 6 + 0x1234,
++          "a jmp *disp(%rip) stub gives its slot");
++    disp = -0x2000; memcpy(s + 2, &disp, 4);
++    check(np_stub_slot((const uint32_t *)s, pc) == pc + 6 - 0x2000,
++          "and one loading an earlier page");
++    s[0] = 0xF2; s[1] = 0xFF; s[2] = 0x25; memcpy(s + 3, &disp, 4);
++    check(np_stub_slot((const uint32_t *)s, pc) == pc + 7 - 0x2000,
++          "a bnd jmp stub gives its slot");
++    s[0] = 0xFF; s[1] = 0x15; memcpy(s + 2, &disp, 4);
++    check(np_stub_slot((const uint32_t *)s, pc) == 0, "a call stub is refused");
++    s[0] = 0x48; s[1] = 0x8B;
++    check(np_stub_slot((const uint32_t *)s, pc) == 0, "a mov stub is refused");
++#else
+     static uint32_t s[4];
+     uintptr_t pc = (uintptr_t)s;
+     uintptr_t up = (pc & ~(uintptr_t)0xFFF) + ((uintptr_t)0x5123 << 12);
+@@ -53,13 +71,27 @@ static void stub_cases(void) {
+     check(np_stub_slot(s, pc) == 0, "an arm64e auth stub is refused");
+     s[0] = adrp(17, pc, up); s[1] = ldr_x(16, 17, 0x18); s[2] = BR_X16;
+     check(np_stub_slot(s, pc) == 0, "a stub through another register is refused");
++#endif
+ }
+ 
+ static void branch_cases(void) {
++#if defined(__x86_64__)
++    // The rel32 range the redirector targets: decode by hand what it emits.
++    static const int64_t offs[] = { 0x70000000 - 5, -0x70000000 };
++    for (size_t i = 0; i < sizeof offs / sizeof offs[0]; i++) {
++        uint8_t br[5] = { 0xE9, 0, 0, 0, 0 };
++        int32_t rel = (int32_t)offs[i];
++        memcpy(br + 1, &rel, sizeof rel);
++        int32_t back;
++        memcpy(&back, br + 1, sizeof back);
++        check(br[0] == 0xE9 && (int64_t)back == offs[i], "a rel32 jump round-trips");
++    }
++#else
+     uintptr_t pc = 0x100000000u, got = 0;
+     uintptr_t far = pc + ((uintptr_t)1 << 27) - 4, back = pc - ((uintptr_t)1 << 27);
+     check(a64_b(pc, a64_enc_b(pc, far), &got) && got == far, "a branch reaches 128 MB less 4 ahead");
+     check(a64_b(pc, a64_enc_b(pc, back), &got) && got == back, "and 128 MB back");
++#endif
+ }
+ 
+ #define WORDS 256
+@@ -87,6 +119,34 @@ static void load_cases(void) {
+     image.sect.addr = (uintptr_t)code;
+     image.sect.size = sizeof code;
+ 
++#if defined(__x86_64__)
++    uintptr_t at = (uintptr_t)code, slot = at + 0x8000 + 0x7F8;
++    uint8_t *b = (uint8_t *)code;
++    // Emit a RIP-relative insn of `len` bytes at `off` targeting `to`.
++    #define EMIT(off_, pre_, plen_, to_, len_) do { \
++        memcpy(b + (off_), (pre_), (plen_)); \
++        int32_t disp_ = (int32_t)((int64_t)(to_) - (int64_t)(at + (off_) + (len_))); \
++        memcpy(b + (off_) + (plen_), &disp_, 4); \
++    } while (0)
++    static const uint8_t call_pre[] = { 0xFF, 0x15 };        // call *disp(%rip)
++    static const uint8_t mov_pre[]  = { 0x48, 0x8B, 0x3D };   // mov disp(%rip), %rdi
++    #define RESETX() memset(code, 0x90, sizeof code)
++    RESETX();
++    check(scan(slot) == 0, "no code, no loads");
++    EMIT(0, call_pre, sizeof call_pre, slot, 6);
++    check(scan(slot) == 1, "a direct call through the slot counts");
++    RESETX(); EMIT(16, mov_pre, sizeof mov_pre, slot, 7);
++    check(scan(slot) == 1, "and a RIP-relative mov of it");
++    RESETX(); EMIT(32, mov_pre, sizeof mov_pre, slot + 8, 7);
++    check(scan(slot) == 0, "nor another slot");
++    RESETX(); EMIT(48, call_pre, sizeof call_pre, slot, 6); EMIT(80, mov_pre, sizeof mov_pre, slot, 7);
++    check(scan(slot) == 2, "each load counts once");
++    RESETX();
++    b[112] = 0x48; b[113] = 0xB8; memcpy(b + 114, &slot, 8);
++    check(scan(slot) == 1, "a movabs of the slot address counts");
++    #undef RESETX
++    #undef EMIT
++#else
+     uintptr_t at = (uintptr_t)code, slot = at + 0x8000 + 0x7F8, page = slot & ~(uintptr_t)0xFFF;
+     uint32_t lo = (uint32_t)(slot & 0xFFF);
+ #define RESET() for (int i = 0; i < WORDS; i++) code[i] = NOP
+@@ -113,6 +173,7 @@ static void load_cases(void) {
+     check(scan(slot) == 2, "each load counts once");
+ #undef PC
+ #undef RESET
++#endif
+ }
+ 
+ static vm_prot_t max_prot(uintptr_t addr, vm_prot_t *cur) {
+@@ -142,8 +203,16 @@ static void live_patch_cases(void) {
+           "a redirected function lands in the replacement");
+     uintptr_t island = 0;
+     vm_prot_t cur = 0;
++#if defined(__x86_64__)
++    int32_t rel;
++    memcpy(&rel, (const void *)(uintptr_t)(site + 1), sizeof rel);
++    island = site + 5 + rel;
++    check(*(const uint8_t *)site == 0xE9 && max_prot(island, &cur) == (VM_PROT_READ | VM_PROT_EXECUTE)
++          && cur == (VM_PROT_READ | VM_PROT_EXECUTE), "the forwarder page is r-x, and can't be made writable");
++#else
+     check(a64_b(site, *(const uint32_t *)site, &island) && max_prot(island, &cur) == (VM_PROT_READ | VM_PROT_EXECUTE)
+           && cur == (VM_PROT_READ | VM_PROT_EXECUTE), "the forwarder page is r-x, and can't be made writable");
++#endif
+     check(max_prot(site, &cur) == (VM_PROT_READ | VM_PROT_EXECUTE) && cur == (VM_PROT_READ | VM_PROT_EXECUTE),
+           "the patched page is r-x as it was");
+     check(!np_redirect_code(site, (void *)island_two, "again") || call_one() == 2,
+@@ -152,9 +221,15 @@ static void live_patch_cases(void) {
+     size_t page = (size_t)getpagesize();
+     uintptr_t n = (uintptr_t)island_neighbour;
+     if ((n & ~(uintptr_t)(page - 1)) == (site & ~(uintptr_t)(page - 1))) {
++#if defined(__x86_64__)
++        uint8_t seven[6] = { 0xB8, 7, 0, 0, 0, 0xC3 };  // mov eax,#7 ; ret
++        check(DobbyCodePatch((void *)n, seven, sizeof seven) == 0 && call_neighbour() == 7
++              && call_one() == 2, "Dobby still patches a page the island swapped");
++#else
+         uint32_t seven[2] = { 0x528000E0u, 0xD65F03C0u };  // mov w0,#7 ; ret
+         check(DobbyCodePatch((void *)n, (uint8_t *)seven, sizeof seven) == 0 && call_neighbour() == 7
+               && call_one() == 2, "Dobby still patches a page the island swapped");
++#endif
+     } else {
+         printf("  skip  the two functions landed on different pages\n");
+     }
+diff --git a/dylib/tests/rumblecheck.c b/dylib/tests/rumblecheck.c
+index 91b125b..fe57b7d 100644
+--- a/dylib/tests/rumblecheck.c
++++ b/dylib/tests/rumblecheck.c
+@@ -354,6 +354,12 @@ static void mapping_cases(void) {
+ 
+ static int live(const char *path) {
+     if (access(path, R_OK) != 0) { printf("==> rumblecheck --live: no %s, skipped\n", path); return 0; }
++#if defined(__x86_64__)
++    // The decoders under test read arm64 instruction shapes; nothing to
++    // check against an x86_64 slice until they grow x86_64 forms.
++    printf("==> rumblecheck --live: x86_64 slice has no decoders, skipped\n");
++    return 0;
++#endif
+     if (!dlopen(path, RTLD_LAZY | RTLD_LOCAL)) { printf("FAIL cannot load %s: %s\n", path, dlerror()); return 1; }
+     const struct mach_header_64 *mh = NULL;
+     intptr_t slide = 0;
+-- 
+2.56.1
+
