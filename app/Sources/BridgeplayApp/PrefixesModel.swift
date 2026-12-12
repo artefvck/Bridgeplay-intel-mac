@@ -437,6 +437,20 @@ final class PrefixesModel {
         }
     }
 
+    func setOptiScaler(_ prefix: WinePrefix, enabled: Bool) {
+        act(on: prefix) {
+            if enabled {
+                try OptiScalerPlacement.enable(appID: prefix.appID, prefix: prefix)
+                return String(localized: "OptiScaler enabled for \(prefix.title).")
+            }
+            let outcome = try OptiScalerPlacement.disable(appID: prefix.appID, prefix: prefix)
+            if outcome == .refusedModified {
+                return String(localized: "OptiScaler left in place for \(prefix.title): its files changed since install.")
+            }
+            return String(localized: "OptiScaler disabled for \(prefix.title).")
+        }
+    }
+
     private func act(on prefix: WinePrefix, _ body: () throws -> String) {
         forgetOutcome()
         busy = [prefix.id]
