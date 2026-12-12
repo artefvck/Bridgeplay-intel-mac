@@ -20399,6 +20399,28 @@
         }
       }
     },
+    "Steam build not covered" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Build di Steam non coperta"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сборка Steam не покрыта"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未涵盖的 Steam 版本"
+          }
+        }
+      }
+    },
     "Steam account" : {
       "localizations" : {
         "it" : {
@@ -24298,6 +24320,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此游戏容器可能含有存档，请勿删除。请查看其 bridgeplay-run.log。"
+          }
+        }
+      }
+    },
+    "This Steam build has no signature database yet. Some features may be missing." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per questa build di Steam non esiste ancora un database delle firme. Alcune funzioni potrebbero mancare."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Для этой сборки Steam пока нет базы сигнатур. Некоторые функции могут отсутствовать."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 Steam 版本尚无签名数据库。某些功能可能缺失。"
           }
         }
       }

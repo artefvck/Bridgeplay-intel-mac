@@ -35,6 +35,12 @@ struct SteamHealthTests {
         #expect(loose.mode == .passive)
         #expect(loose.layoutKnown == false)
         #expect(!loose.isComplete)
+        let otherBuild = try #require(SteamHealth.parse(Data(Self.health().replacingOccurrences(of: "\"sigdb_build\": \"1795567705\"", with: "\"sigdb_build\": \"1794536281\"").utf8)))
+        #expect(otherBuild.sigdbMismatch)
+        #expect(!otherBuild.isComplete)
+        let noDatabase = try #require(SteamHealth.parse(Data(Self.health().replacingOccurrences(of: "\"sigdb_build\": \"1795567705\"", with: "\"sigdb_build\": \"0\"").utf8)))
+        #expect(noDatabase.sigdbMismatch)
+        #expect(!loose.sigdbMismatch)
         #expect(SteamHealth.parse(Data("not json".utf8)) == nil)
     }
 
@@ -223,6 +229,13 @@ struct SteamHealthTests {
         let partly = HeroState.make(Self.snapshot(running: true, health: Self.reading(.active, .live, hooks: (10, 12))), offModes: true)
         #expect(partly.headline == "Partly working")
         #expect(!partly.ready)
+
+        var uncovered = Self.reading(.active, .live)
+        uncovered.health?.steamBuild = "1799999999"
+        uncovered.health?.sigdbBuild = "1795567705"
+        let uncoveredHero = HeroState.make(Self.snapshot(running: true, health: uncovered), offModes: true)
+        #expect(uncoveredHero.headline == "Steam build not covered")
+        #expect(!uncoveredHero.ready)
 
         let unconfirmed = HeroState.make(Self.snapshot(running: true, health: Self.reading(.active, .stale)), offModes: true)
         #expect(unconfirmed.headline == "Not confirmed")
