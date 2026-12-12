@@ -73,3 +73,9 @@ None, FSR hook inputs listed, live frametime graph. The menu's own banner
 notes DTO has no XeSS/DLSS option to swap from ("Please select XeSS as
 upscaler from game options…"), so the swap itself remains unverified; the
 present-path menu verdict for DXMT is positive.
+
+DX12 path confirmed the same evening: switching DTO's Graphics API to
+DirectX 12 and relaunching shows full OptiScaler init (`Init done`, FSR2/3
+hooks, no `vkQueueSubmit` Vulkan hook line) and the menu opens there too
+(user screenshot, Keybinds section visible). Menu verdict: positive on
+both renderer paths under DXMT.

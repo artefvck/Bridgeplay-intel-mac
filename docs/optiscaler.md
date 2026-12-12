@@ -42,7 +42,7 @@ normal logging. Open the in-game menu (Insert) to change per game.
 
 | Backend | Proxy load | Menu (Insert) | Upscaler swap | Frame gen |
 |---|---|---|---|---|
-| WineHQ + DXMT | proven, 2 titles (DTO demo, Wukong benchmark) | proven — DTO menu renders in-game (2026-12-12) | unverified (needs a DLSS/XeSS-option title; DTO has none, Wukong exits pre-window) | assumed broken, off |
+| WineHQ + DXMT | proven, 2 titles (DTO demo, Wukong benchmark) | proven — DTO menu renders in-game on Vulkan and DX12 paths (2026-12-12) | unverified (needs a DLSS/XeSS-option title; DTO has none, Wukong exits pre-window) | assumed broken, off |
 | WineCX + D3DMetal | unverified (Apple-silicon only; needs an AS Mac) | unverified | unverified | assumed broken, off |
 
 Evidence: `docs/optiscaler-spike.md` (Task 0 gate, 2026-12-12).
