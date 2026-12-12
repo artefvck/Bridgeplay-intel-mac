@@ -108,6 +108,19 @@ enum OptiScalerPlacement {
             shippedFile: shippedDefaults)
     }
 
+    static func isInstalled(appID: String, prefix: WinePrefix) -> Bool {
+        guard let dir = try? gameDir(for: prefix) else { return false }
+        let state = OptiScalerInstaller.state(
+            exeDir: OptiScalerInstaller.exeDir(gameDir: dir), key: appID, backups: SupportPaths.backups)
+        if case .installed = state { return true }
+        return false
+    }
+
+    static func iniFile(appID: String, prefix: WinePrefix) throws -> URL {
+        try OptiScalerInstaller.exeDir(gameDir: gameDir(for: prefix))
+            .appending(path: OptiScalerInstaller.iniFile)
+    }
+
     private static func gameDir(for prefix: WinePrefix) throws -> URL {
         guard let dir = PrefixStore.installDirectory(of: prefix) else {
             throw StepFailure(
