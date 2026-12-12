@@ -49,7 +49,8 @@ removed): also exited pre-window — `bridgeplay-run.log`:
 - **Proxy load + full init under both WineHQ/DXMT titles: proven.**
   OptiScaler hooks FSR2/FSR3 inputs and completes init (`Init done`) inside
   real games on this stack.
-- **Menu (Insert) and upscaler swap: unverified.** The only DLSS-capable
+- **Menu: proven on DXMT/Vulkan** (DTO, 2026-12-12 evening, see Addendum);
+  upscaler swap still unverified. The only DLSS-capable
   title available (Wukong benchmark, UE5) dies during early D3D12 init
   under DXMT on Intel hardware with or without OptiScaler — exit 46, no
   window ever appears. This is a title/backend limitation, not an
@@ -61,3 +62,14 @@ removed): also exited pre-window — `bridgeplay-run.log`:
 
 Next gate attempt needs a DLSS D3D12 title that survives DXMT early init on
 Intel (or an Apple-silicon run for the D3DMetal column).
+
+## Addendum — menu confirmed (2026-12-12, same evening)
+
+After launch-time placement (`compat_run.sh` `optiscaler_stage`, commit
+305c971) landed DTO's files automatically, the user opened the OptiScaler
+menu in-game (Home key, `fn+←`; screenshot by user 21:23): full ImGui menu
+renders over the running game on the DXMT/Vulkan path — Frame Generation
+None, FSR hook inputs listed, live frametime graph. The menu's own banner
+notes DTO has no XeSS/DLSS option to swap from ("Please select XeSS as
+upscaler from game options…"), so the swap itself remains unverified; the
+present-path menu verdict for DXMT is positive.
