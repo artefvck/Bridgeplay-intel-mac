@@ -451,6 +451,27 @@ final class PrefixesModel {
         }
     }
 
+    func optiScalerInstalled(_ prefix: WinePrefix) -> Bool {
+        OptiScalerPlacement.isInstalled(appID: prefix.appID, prefix: prefix)
+    }
+
+    func optiScalerSettings(for prefix: WinePrefix) -> OptiScalerSettings {
+        guard let ini = try? OptiScalerPlacement.iniFile(appID: prefix.appID, prefix: prefix),
+              let text = try? String(contentsOf: ini, encoding: .utf8) else {
+            return OptiScalerSettings(menuKey: .current(), frameGenEnabled: false)
+        }
+        return OptiScalerSettings.parse(text)
+    }
+
+    func applyOptiScalerSettings(_ settings: OptiScalerSettings, for prefix: WinePrefix) {
+        act(on: prefix) {
+            let ini = try OptiScalerPlacement.iniFile(appID: prefix.appID, prefix: prefix)
+            let text = (try? String(contentsOf: ini, encoding: .utf8)) ?? ""
+            try settings.applying(to: text).write(to: ini, atomically: true, encoding: .utf8)
+            return String(localized: "OptiScaler settings saved for \(prefix.title).")
+        }
+    }
+
     private func act(on prefix: WinePrefix, _ body: () throws -> String) {
         forgetOutcome()
         busy = [prefix.id]

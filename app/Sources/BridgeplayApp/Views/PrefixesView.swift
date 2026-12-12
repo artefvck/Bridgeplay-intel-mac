@@ -9,6 +9,7 @@ struct PrefixesView: View {
     @State private var sortOrder = [KeyPathComparator(\PrefixRow.lastUsed, order: .reverse)]
     @State private var winetricksPrefix: WinePrefix?
     @State private var winetricksVerbs = ""
+    @State private var optiScalerSettingsPrefix: WinePrefix?
 
     var body: some View {
         Group {
@@ -55,6 +56,14 @@ struct PrefixesView: View {
         }
         .task { await model.load() }
         .prefixDialogs()
+        .sheet(item: $optiScalerSettingsPrefix) { prefix in
+            OptiScalerSettingsView(
+                settings: model.optiScalerSettings(for: prefix),
+                gameTitle: prefix.title
+            ) { settings in
+                model.applyOptiScalerSettings(settings, for: prefix)
+            }
+        }
         .alert(
             "Winetricks",
             isPresented: Binding(
@@ -272,6 +281,9 @@ struct PrefixesView: View {
                 Menu("OptiScaler") {
                     Button("Enable OptiScaler") { model.setOptiScaler(prefix, enabled: true) }
                     Button("Disable OptiScaler") { model.setOptiScaler(prefix, enabled: false) }
+                    Divider()
+                    Button("OptiScaler Settings…") { optiScalerSettingsPrefix = prefix }
+                        .disabled(!model.optiScalerInstalled(prefix))
                 }
                 Button("Reveal in Finder") { model.reveal(prefix) }
                 Menu("Open Log") {
