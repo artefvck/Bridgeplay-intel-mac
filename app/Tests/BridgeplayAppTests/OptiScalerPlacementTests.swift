@@ -61,7 +61,7 @@ struct OptiScalerPlacementTests {
             == big.resolvingSymlinksInPath())
     }
 
-    @Test("Enable installs the proxy and writes both conf keys; disable removes and resets")
+    @Test("Enable installs the proxy and writes both conf keys; disable removes and pins engine own")
     func enableDisableRoundTrip() throws {
         let f = try makeFixture(); defer { try? FileManager.default.removeItem(at: f.root) }
         try peFixture(machine: 0x8664, size: 4096).write(to: f.gameDir.appending(path: "game.exe"))
@@ -78,7 +78,8 @@ struct OptiScalerPlacementTests {
         #expect(!FileManager.default.fileExists(
             atPath: f.gameDir.appending(path: "winmm.dll").path(percentEncoded: false)))
         let after = try String(contentsOf: f.conf, encoding: .utf8)
-        #expect(!after.contains("FRAMEGEN_ENGINE"))
+        // Pinned, not reset: a global optiscaler default must not re-stage on relaunch.
+        #expect(after.contains("FRAMEGEN_ENGINE=own"))
         #expect(!after.contains("DLLOVERRIDES"))
     }
 

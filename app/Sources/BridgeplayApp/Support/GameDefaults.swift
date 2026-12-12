@@ -210,12 +210,17 @@ enum GameDefaults {
     // MARK: Writing
 
     // nil resets the setting: its lines go and the layers below apply again.
-    static func setting(_ setting: Setting, to value: String?, in text: String, shipped: String = "") -> String {
+    // alwaysWrite: the line is written even when it merely restates the layer below.
+    // Per-game pins need it: FRAMEGEN_ENGINE=own must be able to override a global
+    // optiscaler default, but own is also the fallback, so elision would drop the pin
+    // and the global value would win again.
+    static func setting(_ setting: Setting, to value: String?, in text: String, shipped: String = "",
+                        alwaysWrite: Bool = false) -> String {
         var lines = text.isEmpty ? [] : text.components(separatedBy: "\n")
         if lines.last == "" { lines.removeLast() }
         lines.removeAll { line in assignment(Substring(line)).map { setting.keys.contains($0.0) } ?? false }
         let below = Self.value(setting, in: shipped) ?? setting.fallback
-        if let value, value != below {
+        if let value, value != below || alwaysWrite {
             if lines.isEmpty { lines.append(header) }
             lines.append("\(setting.keys[0])=\(value)")
         }
@@ -231,10 +236,12 @@ enum GameDefaults {
         try set(setting, to: on ? "1" : "0", at: url, shipped: shipped)
     }
 
-    static func set(_ setting: Setting, to value: String?, at url: URL = file, shipped: URL = shippedFile) throws {
+    static func set(_ setting: Setting, to value: String?, at url: URL = file, shipped: URL = shippedFile,
+                    alwaysWrite: Bool = false) throws {
         if let value, let reason = refusal(value, for: setting) { throw Refused(reason: reason) }
         let current = read(url)
-        try write(Self.setting(setting, to: value, in: current, shipped: read(shipped)), replacing: current, at: url)
+        try write(Self.setting(setting, to: value, in: current, shipped: read(shipped),
+                               alwaysWrite: alwaysWrite), replacing: current, at: url)
         AppLog.note("game defaults: \(setting.keys[0]) \(value ?? "reset")")
     }
 

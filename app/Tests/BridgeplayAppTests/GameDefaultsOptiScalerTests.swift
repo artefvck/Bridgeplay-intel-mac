@@ -19,4 +19,14 @@ struct GameDefaultsOptiScalerTests {
         #expect(switched.contains("FRAMEGEN_ENGINE=metalfx"))
         #expect(!switched.contains("optiscaler"))
     }
+
+    @Test("own is elided as the fallback, but alwaysWrite pins it over a global optiscaler")
+    func pinsOwnEngine() {
+        let elided = GameDefaults.setting(.frameGenEngine, to: "own", in: "FRAMEGEN_ENGINE=optiscaler\n")
+        #expect(!elided.contains("FRAMEGEN_ENGINE"))
+        let pinned = GameDefaults.setting(.frameGenEngine, to: "own", in: "FRAMEGEN_ENGINE=optiscaler\n",
+                                          alwaysWrite: true)
+        #expect(pinned.contains("FRAMEGEN_ENGINE=own"))
+        #expect(!pinned.contains("optiscaler"))
+    }
 }

@@ -62,9 +62,12 @@ enum OptiScalerPlacement {
         try GameDefaults.set(.dllOverrides, to: merged, at: confFile, shipped: shippedFile)
     }
 
-    // Removes the proxy (restoring any backed-up incumbent) and resets the
-    // conf keys this placement wrote. A refused removal (slot file changed
-    // since install) leaves the conf untouched: OptiScaler is still there.
+    // Removes the proxy (restoring any backed-up incumbent) and pins the
+    // per-game engine to own. Resetting to nil would not stick: the Game
+    // Defaults dropdown writes the global conf, so a global optiscaler
+    // default would re-stage OptiScaler on the next launch. A refused
+    // removal (slot file changed since install) leaves the conf untouched:
+    // OptiScaler is still there.
     static func disable(
         appID: String, gameDir: URL, payload: URL,
         backups: URL, confFile: URL, shippedFile: URL
@@ -77,7 +80,8 @@ enum OptiScalerPlacement {
         }
         let outcome = try OptiScalerInstaller.remove(exeDir: exeDir, key: appID, backups: backups)
         if outcome != .refusedModified {
-            try GameDefaults.set(.frameGenEngine, to: nil, at: confFile, shipped: shippedFile)
+            try GameDefaults.set(.frameGenEngine, to: "own", at: confFile, shipped: shippedFile,
+                                 alwaysWrite: true)
             let current = GameDefaults.read(confFile)
             let remaining = removingSlot(GameDefaults.value(.dllOverrides, in: current) ?? "", slot: slot)
             try GameDefaults.set(.dllOverrides, to: remaining.isEmpty ? nil : remaining,
