@@ -197,6 +197,35 @@ enum OptiScalerInstaller {
         """
     }
 
+    // What's wrong, in the order a user would fix it: payload unstaged,
+    // slot occupied by something else, or installed files tampered with.
+    // Empty when the install is healthy (or simply not installed).
+    static func doctor(exeDir: URL, key: String, payload: URL, backups: URL) -> [String] {
+        var problems: [String] = []
+        let payloadProblems = OptiScaler.problems(in: payload)
+        if !payloadProblems.isEmpty {
+            problems.append(
+                "OptiScaler payload is incomplete (\(payloadProblems.count) file(s) missing or mismatched); download it again from the Status page.")
+        }
+        switch state(exeDir: exeDir, key: key, backups: backups) {
+        case .missing:
+            break
+        case .installed(let slot):
+            if readMeta(key: key, backups: backups) == nil {
+                problems.append(
+                    "\(slot.dllName) matches OptiScaler but has no install record; removing it will not restore anything.")
+            }
+            for name in supportFiles where Digest.sha256IfPresent(exeDir.appending(path: name)) == nil {
+                problems.append("\(name) is missing next to the game; reinstall OptiScaler for this game.")
+                break
+            }
+        case .conflict(let slot):
+            problems.append(
+                "\(slot.dllName) already exists and is not OptiScaler; installing backs it up first.")
+        }
+        return problems
+    }
+
     // MARK: - Backup records
 
     private struct Meta {
