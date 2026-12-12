@@ -25,6 +25,8 @@ spec.loader.exec_module(canary)
 
 def fake_repo(top):
     for rel, body in [("signatures/macos.arm64/100.json", "{}"),
+                      ("signatures/macos.x86_64/100.json", "{}"),
+                      ("signatures/macos.x86_64/90.json", "{}"),
                       ("signatures/macos.arm64/99.json", "{}"),
                       ("dylib/tests/anchorcheck.c", "int main;"),
                       ("dylib/resolver/anchor.c", ""),
@@ -302,6 +304,7 @@ class Commands(unittest.TestCase):
 
         res = self.check("beta", self.stub(0, "24 anchors resolved, 0 unresolved"))
         self.assertEqual((res["verdict"], res["build"], res["sigdb"]), ("pass", 20, "100.json"))
+        self.assertEqual((res["sigdb_x86_64"], res["sigdb_x86_64_covered"]), (100, False))
         with open(os.path.join(self.t, "args"), encoding="utf-8") as fh:
             args = fh.read().split()
         self.assertEqual(args[:2], ["--client-dir", os.path.join(os.path.abspath(self.work), "client-beta")])
@@ -323,6 +326,19 @@ class Commands(unittest.TestCase):
         with open(os.path.join(self.repo, "signatures/macos.arm64/101.json"), "w", encoding="utf-8") as fh:
             fh.write("{}")
         self.assertEqual(self.poll(), ["stable", "beta"], "new signatures re-check every channel")
+
+    def test_coverage(self):
+        self.write_manifest("stable", 100)
+        self.write_manifest("beta", 101)
+        rc, out, _ = run(*self.common(), "coverage", "--manifests", self.manifests, "--offline")
+        self.assertEqual(rc, 1, out)
+        lines = out.splitlines()
+        self.assertIn("stable: build 100 | arm64 covered (newest 100) | x86_64 covered (newest 100)", lines)
+        self.assertIn("beta: build 101 | arm64 MISSING (newest 100) | x86_64 MISSING (newest 100)", lines)
+        self.assertEqual(lines[-1], "fail")
+        self.write_manifest("beta", 100)
+        rc, out, _ = run(*self.common(), "coverage", "--manifests", self.manifests, "--offline")
+        self.assertEqual((rc, out.splitlines()[-1]), (0, "pass"))
 
     def test_load_failure_and_layout(self):
         self.write_manifest("stable", 10)
