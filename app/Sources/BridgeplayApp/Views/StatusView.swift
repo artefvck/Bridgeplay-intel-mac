@@ -174,6 +174,7 @@ struct StatusRow: View {
 struct StatusView: View {
     @Environment(SystemStatus.self) private var status
     var openPane: ((Pane) -> Void)?
+    @State private var optiScalerMenuKey = OptiScalerMenuKey.current()
     // Two of the Game Defaults (GameDefaults), read when the page opens; the switches write them straight away.
 
     private static let updateBlockPrompt =
@@ -766,7 +767,15 @@ struct StatusView: View {
             StatusRow(
                 title: "OptiScaler",
                 value: String(localized: "\(OptiScaler.current.name) is staged. Enable it per game: Prefixes, right-click the game, OptiScaler, Enable."),
-                tone: .ok
+                tone: .ok,
+                trailing: String(localized: "Menu key: \(optiScalerMenuKey.label)"),
+                menu: OptiScalerMenuKey.allCases.map { key in
+                    StatusAction(label: (key == optiScalerMenuKey ? "✓ " : "") + key.label) {
+                        OptiScalerMenuKey.set(key)
+                        optiScalerMenuKey = key
+                        OptiScaler.rewriteStagedINI()
+                    }
+                }
             )
         }
         // WineCX and the Game Porting Toolkit are Apple-silicon builds; Intel sets up the

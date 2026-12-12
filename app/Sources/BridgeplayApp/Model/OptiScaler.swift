@@ -57,6 +57,16 @@ enum OptiScaler {
         problems(in: dir ?? payloadDir(), release: release).isEmpty
     }
 
+    // Rewrites the staged payload's ini with the current menu-key preference
+    // (already-placed per-game inis are the player's and stay untouched).
+    static func rewriteStagedINI(in dir: URL? = nil) {
+        let dir = dir ?? payloadDir()
+        let ini = dir.appending(path: OptiScalerInstaller.iniFile)
+        guard FileManager.default.fileExists(atPath: ini.path(percentEncoded: false)) else { return }
+        try? OptiScalerInstaller.generatedINI()
+            .write(to: ini, atomically: true, encoding: .utf8)
+    }
+
     // Downloads (or reuses) the pinned archive and stages the manifest files
     // flat into the payload dir. Already-staged payloads return without work.
     static func installPayload(
