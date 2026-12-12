@@ -548,6 +548,7 @@ struct GameDefaultsView: View {
         case (.frameGenQuality, "performance"): String(localized: "Performance")
         case (.frameGenQuality, "quality"): String(localized: "Quality")
         case (.frameGenQuality, _): String(localized: "Balanced")
+        case (.frameGenEngine, "optiscaler"): "OptiScaler"
         case (.frameGenEngine, "metalfx"): "MetalFX"
         case (.frameGenEngine, _): String(localized: "Built-in optical flow")
         case (.perfOverlay, "fps"): "FPS"
