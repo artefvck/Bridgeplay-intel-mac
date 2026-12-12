@@ -40,9 +40,16 @@ enum OptiScaler {
     }
 
     // Manifest files absent from `dir` or differing from their pinned hash.
+    // The ini is the exception: staging replaces the upstream template with
+    // our generated one (OptiScalerInstaller.generatedINI), so only its
+    // presence is checked.
     static func problems(in dir: URL, release: BackendRelease = current) -> [String] {
         release.files.filter { path, hash in
-            Digest.sha256IfPresent(dir.appending(path: path)) != hash
+            let file = dir.appending(path: path)
+            if path == OptiScalerInstaller.iniFile {
+                return !FileManager.default.fileExists(atPath: file.path(percentEncoded: false))
+            }
+            return Digest.sha256IfPresent(file) != hash
         }.keys.sorted()
     }
 
@@ -103,5 +110,8 @@ enum OptiScaler {
             try? fm.removeItem(at: destination)
             try fm.copyItem(at: source, to: destination)
         }
+        // The staged ini is ours (tuned defaults), not the upstream template.
+        try OptiScalerInstaller.generatedINI()
+            .write(to: payload.appending(path: OptiScalerInstaller.iniFile), atomically: true, encoding: .utf8)
     }
 }
