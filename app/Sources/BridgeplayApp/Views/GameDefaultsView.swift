@@ -49,11 +49,11 @@ struct GameDefaultsView: View {
                 DisclosureGroup(isExpanded: $showsAdvanced) {
                     toggleRow(.vsync)
                     choiceRow(.scalingFilter)
-                    if frameGenOn || GameDefaults.value(.frameGenEngine, in: user) == "optiscaler" {
+                    if frameGenOn {
                         toggleRow(.frameGenUI)
                         toggleRow(.frameGenFallback)
-                        choiceRow(.frameGenEngine)
                     }
+                    choiceRow(.frameGenEngine)
                     toggleRow(.dlssFrameGen)
                     toggleRow(.nvapi)
                     choiceRow(.msync)
