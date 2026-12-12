@@ -5,7 +5,7 @@ the manifest and runs anchorcheck --client-dir on them. .github/workflows/steam-
 calls it; it runs the same way on a Mac.
 
   steam-canary.py poll   --state FILE --manifests DIR [--channel stable --channel beta]
-  steam-canary.py check  --channel NAME --manifest FILE --cache DIR --work DIR --anchorcheck BIN
+  coverage [--channel NAME...] [--offline --manifests DIR]
   steam-canary.py record --state FILE --results DIR
   steam-canary.py report --results DIR --out FILE [--state FILE] [--run-url URL]
   steam-canary.py parse  MANIFEST
@@ -14,7 +14,9 @@ poll prints the channels whose build, or whose signatures, changed since the las
 check writes <work>/<channel>.json and <channel>.log; its exit code is 0 when the check ran
 (read "verdict" for the outcome), 1 when it could not run (network, hash, unpack).
 report writes the issue text for the results and prints "fail", "pass" or "none"; a channel
-not checked in this run counts with its last recorded verdict from --state.
+not checked in this run counts with its last recorded verdict from --state. coverage prints,
+per channel, whether each arch's bundled databases include the channel build and exits 1
+when x86_64 lacks it.
 Downloads, the state file and Valve's files are untrusted: no field is ever run.
 """
 
@@ -36,11 +38,12 @@ CHANNELS = {
     "stable": "steam_client_osx",
     "beta": "steam_client_publicbeta_osx",
 }
+ARCH_SIGDB = {"arm64": "macos.arm64", "x86_64": "macos.x86_64"}
 # steamclient.dylib, steamui.dylib and every @loader_path library they pull in.
 PACKAGES = ["bins_client_osx", "bins_osx", "bins_codecs_osx", "bins_misc_osx",
             "bins_hardware_osx", "sdl3_osx", "breakpad_osx"]
 # What anchorcheck's verdict depends on. A change here re-checks builds already seen.
-FINGERPRINT_PATHS = ["signatures/macos.arm64", "dylib/tests/anchorcheck.c",
+FINGERPRINT_PATHS = ["signatures/macos.arm64", "signatures/macos.x86_64", "dylib/tests/anchorcheck.c",
                      "dylib/resolver", "dylib/core/macho.c", "dylib/core/macho.h"]
 MAX_MANIFEST = 1 << 20
 MAX_PACKAGE = 512 << 20
@@ -262,13 +265,20 @@ def unpack(zip_path, dest):
             os.chmod(out, 0o755 if mode & 0o111 else 0o644)
 
 
-def newest_sigdb(repo):
+def sigdb_builds(repo, arch):
+    """Every bundled build for one arch, ascending; [] when the folder is absent."""
+    d = os.path.join(repo, "signatures", ARCH_SIGDB[arch])
+    if not os.path.isdir(d):
+        return []
+    return sorted(int(f[:-5]) for f in os.listdir(d) if re.fullmatch(r"[0-9]+\.json", f))
+
+
+def newest_sigdb(repo, arch="arm64"):
     """The file the dylib loads: the highest numeric name (dylib/core/loader.c)."""
-    d = os.path.join(repo, "signatures", "macos.arm64")
-    builds = [int(f[:-5]) for f in os.listdir(d) if re.fullmatch(r"[0-9]+\.json", f)]
+    builds = sigdb_builds(repo, arch)
     if not builds:
         raise CanaryError("no signature databases")
-    return os.path.join(d, f"{max(builds)}.json")
+    return os.path.join(repo, "signatures", ARCH_SIGDB[arch], f"{builds[-1]}.json")
 
 
 # --- commands --------------------------------------------------------------------------
@@ -311,6 +321,9 @@ def cmd_check(args):
     client = os.path.join(args.work, f"client-{args.channel}")
     result = {"channel": args.channel, "build": man["version"],
               "fingerprint": fingerprint(args.repo)}
+    builds_x86 = sigdb_builds(args.repo, "x86_64")
+    result.update(sigdb_x86_64=builds_x86[-1] if builds_x86 else None,
+                  sigdb_x86_64_covered=man["version"] in builds_x86)
     log_path = os.path.join(args.work, f"{args.channel}.log")
     if missing:
         # A package Valve dropped or renamed is a layout change worth reading about.
@@ -349,6 +362,32 @@ def cmd_check(args):
     write_json(os.path.join(args.work, f"{args.channel}.json"), result)
     print(f"{args.channel}: build {man['version']}: {verdict}", file=sys.stderr)
     return 0
+
+
+def cmd_coverage(args):
+    """Per channel: does a bundled database include the channel's current build?
+    Exit 1 when x86_64 lacks it, so an Intel fork's gate sees a new Steam build first."""
+    if args.offline and not args.manifests:
+        raise CanaryError("coverage: --offline needs --manifests")
+    missing = False
+    for channel in args.channel or list(CHANNELS):
+        if args.offline:
+            with open(os.path.join(args.manifests, f"{channel}.manifest"), "rb") as fh:
+                raw = fh.read()
+        else:
+            raw = fetch_bytes(args.base_url + CHANNELS[channel], MAX_MANIFEST)
+        version = parse_manifest(raw.decode("utf-8"))["version"]
+        parts = [f"{channel}: build {version}"]
+        for arch in ("arm64", "x86_64"):
+            builds = sigdb_builds(args.repo, arch)
+            covered = version in builds
+            parts.append(f"{arch} {'covered' if covered else 'MISSING'} "
+                         f"(newest {builds[-1] if builds else 'none'})")
+            if arch == "x86_64" and not covered:
+                missing = True
+        print(" | ".join(parts))
+    print("fail" if missing else "pass")
+    return 1 if missing else 0
 
 
 def cmd_record(args):
@@ -397,6 +436,11 @@ def cmd_report(args):
         when = " (earlier run)" if r.get("earlier") else ""
         lines.append(f"| {r['channel']} | {r['build']} | {r.get('sigdb', '')} | "
                      f"{VERDICTS.get(r.get('verdict'), r.get('verdict'))}{when} |")
+    for r in results:
+        if "sigdb_x86_64_covered" in r:
+            covered = "covered" if r["sigdb_x86_64_covered"] else "MISSING"
+            lines.append(f"x86_64 signatures for {r['channel']} build {r['build']}: {covered} "
+                         f"(newest bundled: {r.get('sigdb_x86_64') or 'none'})")
     for r in failed:
         lines += ["", f"### {r['channel']} {r['build']}", "", "```"]
         lines += (r.get("failing") or [r.get("detail", "")])[:40]
@@ -430,6 +474,12 @@ def main(argv=None):
     p.add_argument("--offline", action="store_true", help="read the manifests already in --manifests")
     p.set_defaults(fn=cmd_poll)
 
+
+    p = sub.add_parser("coverage")
+    p.add_argument("--channel", action="append", choices=list(CHANNELS))
+    p.add_argument("--manifests", help="with --offline: folder holding <channel>.manifest files")
+    p.add_argument("--offline", action="store_true", help="read the manifests already in --manifests")
+    p.set_defaults(fn=cmd_coverage)
     p = sub.add_parser("check")
     p.add_argument("--channel", required=True, choices=list(CHANNELS))
     p.add_argument("--manifest", required=True)
