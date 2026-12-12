@@ -34,6 +34,14 @@ struct SteamHealth: Equatable, Sendable {
 
     var pausedByList: Bool { mode == .passive && modeReason == "pause_list" }
 
+    // The database the dylib picked was harvested for another Steam build (or none was
+    // picked): after a Steam update the loader takes the highest file it has, whatever
+    // build Steam is running now.
+    var sigdbMismatch: Bool {
+        guard let steamBuild, let sigdbBuild else { return false }
+        return sigdbBuild == "0" || sigdbBuild != steamBuild
+    }
+
     static func parse(_ data: Data) -> SteamHealth? {
         guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
         var health = SteamHealth()
@@ -59,13 +67,14 @@ struct SteamHealth: Equatable, Sendable {
         return health
     }
 
-    // Every signature found, every hook in, the client's layout known. A missing count says nothing.
+    // Every signature found, every hook in, the client's layout known, and the database
+    // harvested for this Steam build. A missing count says nothing.
     var isComplete: Bool {
         func short(_ have: Int?, _ need: Int?) -> Bool {
             guard let have, let need else { return false }
             return have < need
         }
-        return !short(signaturesResolved, signaturesRequired) && !short(hooksInstalled, hooksTotal) && layoutKnown != false
+        return !short(signaturesResolved, signaturesRequired) && !short(hooksInstalled, hooksTotal) && layoutKnown != false && !sigdbMismatch
     }
 }
 

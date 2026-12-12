@@ -230,6 +230,12 @@ struct HeroState: Equatable {
         let webShort = health.web.map { web in
             !web.isComplete && (web.written ?? .distantPast) >= (health.health?.written ?? .distantFuture)
         } ?? false
+        if health.freshness == .live, health.health?.sigdbMismatch == true {
+            return HeroState(
+                headline: String(localized: "Steam build not covered"),
+                detail: String(localized: "This Steam build has no signature database yet. Some features may be missing."),
+                actions: pause)
+        }
         if health.freshness == .live, health.health?.isComplete == false || webShort {
             return HeroState(
                 headline: String(localized: "Partly working"),
