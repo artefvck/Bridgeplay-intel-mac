@@ -270,6 +270,10 @@ struct PrefixesView: View {
             if let prefix = single(ids) {
                 toolButtons(for: prefix)
                 Divider()
+                Menu("OptiScaler") {
+                    Button("Enable OptiScaler") { model.setOptiScaler(prefix, enabled: true) }
+                    Button("Disable OptiScaler") { model.setOptiScaler(prefix, enabled: false) }
+                }
                 Button("Reveal in Finder") { model.reveal(prefix) }
                 Menu("Open Log") {
                     ForEach(PrefixLog.allCases, id: \.self) { log in
