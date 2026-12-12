@@ -665,5 +665,31 @@
     "last_tested": "2026-11-13",
     "fork_commit": null,
     "tested_on": "M4 · macOS 27.2.1"
+  },
+  {
+    "appid": 5624840,
+    "name": "Drink the Ocean Demo",
+    "api": "unknown",
+    "anticheat": "none known",
+    "status": "silver",
+    "backend": "dxmt",
+    "engine": "winehq-11.15",
+    "notes": "Intel (x86_64) test: launches and plays via DXMT on WineHQ 11.15. Demo build; performance lag reported on AMD RX 6600.",
+    "last_tested": "2026-12-12",
+    "fork_commit": null,
+    "tested_on": "x86_64 · Ryzen 5 3400G · RX 6600 · macOS 26"
+  },
+  {
+    "appid": 700330,
+    "name": "SCP: Secret Laboratory",
+    "api": "D3D11+D3D12",
+    "anticheat": "SL-AC",
+    "status": "bronze",
+    "backend": "dxmt",
+    "engine": "winehq-11.15",
+    "notes": "Intel (x86_64) test: main menu via DXMT/D3D11 on RX 6600 (healthy 11-min session); online gameplay unverified. D3D12 path fails device creation (FL 12_0 rejected by MoltenVK/VKD3D) and Quit can hang — use Steam Stop.",
+    "last_tested": "2026-12-12",
+    "fork_commit": null,
+    "tested_on": "x86_64 · Ryzen 5 3400G · RX 6600 · macOS 26"
   }
 ]
