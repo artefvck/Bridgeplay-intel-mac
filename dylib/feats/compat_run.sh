@@ -643,7 +643,7 @@ gamefix_reason() {
     FRAMEGEN_QUALITY)
       case "$2" in performance|balanced|quality) ;; *) echo "not performance, balanced or quality" ;; esac ;;
     FRAMEGEN_ENGINE)
-      case "$2" in own|metalfx) ;; *) echo "not own or metalfx" ;; esac ;;
+      case "$2" in own|metalfx|optiscaler) ;; *) echo "not own, metalfx or optiscaler" ;; esac ;;
     PERF_OVERLAY)
       case "$2" in 0|fps|summary|detailed) ;; *) echo "not 0, fps, summary or detailed" ;; esac ;;
     SCALING_FILTER)

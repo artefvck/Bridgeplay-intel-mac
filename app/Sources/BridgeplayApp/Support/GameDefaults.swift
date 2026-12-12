@@ -93,7 +93,7 @@ enum GameDefaults {
             case .msync: .choice(["1", "0"])
             case .frameGen: .choice(["0", "2", "3", "adaptive"])
             case .frameGenQuality: .choice(["performance", "balanced", "quality"])
-            case .frameGenEngine: .choice(["own", "metalfx"])
+            case .frameGenEngine: .choice(["own", "metalfx", "optiscaler"])
             case .perfOverlay: .choice(["0", "fps", "summary", "detailed"])
             case .frameLimit: .frameRate
             case .scalingFilter: .choice(["0", "linear", "nearest", "integer"])
@@ -110,7 +110,7 @@ enum GameDefaults {
             case .backend: ["dxmt", "dxvk", "vkd3d", "wined3d", "d3dmetal"]
             case .frameGen: ["0", "1", "2", "3", "adaptive"]
             case .frameGenQuality: ["performance", "balanced", "quality"]
-            case .frameGenEngine: ["own", "metalfx"]
+            case .frameGenEngine: ["own", "metalfx", "optiscaler"]
             case .perfOverlay: ["0", "fps", "summary", "detailed"]
             case .scalingFilter: ["0", "linear", "nearest", "integer"]
             default: ["0", "1"]
