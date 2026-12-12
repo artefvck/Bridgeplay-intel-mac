@@ -37,8 +37,10 @@ normal logging. Open the in-game menu (Insert) to change per game.
 
 | Backend | Proxy load | Menu (Insert) | Upscaler swap | Frame gen |
 |---|---|---|---|---|
-| WineHQ + DXMT | proven (2026-12-12 spike, DTO demo) | unverified | needs DLSS D3D12 title (Task 0 gate) | assumed broken, off |
-| WineCX + D3DMetal | unverified | unverified | needs DLSS D3D12 title (Task 0 gate) | assumed broken, off |
+| WineHQ + DXMT | proven, 2 titles (DTO demo, Wukong benchmark) | unverified — benchmark exits pre-window with/without OptiScaler | unverified, same blocker | assumed broken, off |
+| WineCX + D3DMetal | unverified (Apple-silicon only; needs an AS Mac) | unverified | unverified | assumed broken, off |
+
+Evidence: `docs/optiscaler-spike.md` (Task 0 gate, 2026-12-12).
 
 ## Warnings
 
