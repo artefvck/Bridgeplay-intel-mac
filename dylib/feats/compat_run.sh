@@ -686,7 +686,7 @@ gamefix_reason() {
       esac ;;
     MOD_LOADERS)
       case "$2" in 0|1) ;; *) echo "not 0 or 1" ;; esac ;;
-    DXMT_?*|DXVK_?*|MVK_?*|VKD3D_?*|D3DM_?*|STAGING_?*) ;;
+    DXMT_?*|DXVK_?*|MVK_?*|VKD3D_?*|D3DM_?*|STAGING_?*|VK_ICD_FILENAMES|VK_DRIVER_FILES) ;;
     ENGINE)
       case "$2" in arm64|rosetta) ;; *) echo "not arm64 or rosetta" ;; esac ;;
     ANTICHEAT)
@@ -1227,6 +1227,30 @@ pe_imports_d3d12() {
     shift 5
   done
   return 1
+}
+
+# On x86_64 the Vulkan loader enumerates every ICD it finds, so a machine with
+# MacPorts AND Homebrew MoltenVK loads two drivers for one GPU (SCP's Vulkan
+# fallback OOM'd that way: two MoltenVK copies, two physical devices). Pin one
+# ICD unless the user picked one. Preference: /usr/local (Intel Homebrew,
+# usually newest on Intel) over /opt/local (MacPorts) over /opt/homebrew.
+pin_moltenvk_icd() {
+  [ "${wine_unix##*/}" = x86_64-unix ] || return 0
+  if [ -n "${VK_ICD_FILENAMES:-}" ] || [ -n "${VK_DRIVER_FILES:-}" ]; then
+    graphics_log "vulkan: honoring user-set ICD selection"
+    return 0
+  fi
+  for icd in /usr/local/share/vulkan/icd.d/MoltenVK_icd.json \
+             /opt/local/share/vulkan/icd.d/MoltenVK_icd.json \
+             /opt/homebrew/share/vulkan/icd.d/MoltenVK_icd.json; do
+    if [ -f "$icd" ]; then
+      VK_ICD_FILENAMES=$icd
+      export VK_ICD_FILENAMES
+      graphics_log "vulkan: pinned single MoltenVK ICD $icd"
+      return 0
+    fi
+  done
+  graphics_log "vulkan: no MoltenVK ICD found, leaving loader defaults"
 }
 
 # BRIDGEPLAY_BACKEND > CX_GRAPHICS_BACKEND > gamefix BACKEND > auto-detect > dxmt, then down
@@ -5527,7 +5551,7 @@ case "$verb" in run|waitforexitandrun) [ "$np_full_launch" = 1 ] || np_warm=1 ;;
 # backslash or newline in the value, which come out escaped) and - for the rest. With
 # unset=<record>, the names a helper has that the record lacks.
 boot_env_awk='
-function boot(k) { return k ~ /^(SDL_|WINE|CX_|ROSETTA_|FEX_|DYLD_|D3DM_|DXMT_|DXVK_|VKD3D_|MVK_|MTL_|STAGING_|LC_)/ || k == "LANG" || k == "TZ" }
+function boot(k) { return k ~ /^(SDL_|WINE|CX_|ROSETTA_|FEX_|DYLD_|D3DM_|DXMT_|DXVK_|VKD3D_|MVK_|MTL_|STAGING_|LC_|VK_ICD_FILENAMES|VK_DRIVER_FILES|VK_LOADER_DRIVERS_SELECT)/ || k == "LANG" || k == "TZ" }
 function kept(k) { return k ~ /^(WINEPREFIX|WINELOADER|WINESERVER|WINEDLLPATH|WINEMSYNC|CX_ROOT|CX_HOME|CX_APPLEGPTK_LIBD3DSHARED_PATH|SDL_GAMECONTROLLERCONFIG|SDL_GAMECONTROLLERCONFIG_FILE|SDL_JOYSTICK_IOUSBXINPUT)$/ || k ~ /^DYLD_/ }
 BEGIN {
   if (unset != "") {
@@ -5786,6 +5810,7 @@ fi
 mark "graphics backend"
 select_backend "$1"
 activate_backend || true
+pin_moltenvk_icd || true
 record_backend || true
 stage_rockstar_shim || true
 stage_hwgl_shim || true
@@ -6439,7 +6464,7 @@ else
   echo "=== client staged no overlay renderer, overlay disabled ===" >> "$log" 2>&1 || true
 fi
 set -- --args "$shim_exe" "$@"
-for name in $(env | LC_ALL=C sed -nE 's/^(CX_APPLEGPTK_LIBD3DSHARED_PATH|SDL_GAMECONTROLLERCONFIG(_FILE)?|SDL_JOYSTICK_MFI|SDL_JOYSTICK_IOUSBXINPUT|WINE_LARGE_ADDRESS_AWARE|WINE_CPU_TOPOLOGY|CX_FWD_COMPAT_GL_CTX|Steam[A-Za-z0-9]*|(CX_GRAPHICS|D3DM_|DXMT_|DXVK_|FEX_|MVK_|VKD3D_|STAGING_|MTL_|ROSETTA_)[A-Z0-9_]*|NOTPROTON_FRAMEGEN(_[A-Z]+)?|NOTPROTON_PERF_OVERLAY|NOTPROTON_BENCH|NOTPROTON_FPS_LIMIT(_OFF)?|NOTPROTON_SCALING_FILTER|NOTPROTON_SUSTAINED|NOTPROTON_QUICK_SETTINGS|NOTPROTON_NGX_SIGNER|NOTPROTON_NVAPI_DRIVER|NOTPROTON_DRIVER_VERSION|NOTPROTON_STDOUT_NULL|NOTPROTON_VSYNC|NOTPROTON_HIDE_WINE_EXPORTS|NOTPROTON_ROCKSTAR_DXGI|CX_ACTIVE_GRAPHICS_BACKEND)=.*/\1/p'); do
+for name in $(env | LC_ALL=C sed -nE 's/^(CX_APPLEGPTK_LIBD3DSHARED_PATH|SDL_GAMECONTROLLERCONFIG(_FILE)?|SDL_JOYSTICK_MFI|SDL_JOYSTICK_IOUSBXINPUT|WINE_LARGE_ADDRESS_AWARE|WINE_CPU_TOPOLOGY|CX_FWD_COMPAT_GL_CTX|Steam[A-Za-z0-9]*|(CX_GRAPHICS|D3DM_|DXMT_|DXVK_|FEX_|MVK_|VKD3D_|STAGING_|MTL_|ROSETTA_)[A-Z0-9_]*|NOTPROTON_FRAMEGEN(_[A-Z]+)?|NOTPROTON_PERF_OVERLAY|NOTPROTON_BENCH|NOTPROTON_FPS_LIMIT(_OFF)?|NOTPROTON_SCALING_FILTER|NOTPROTON_SUSTAINED|NOTPROTON_QUICK_SETTINGS|NOTPROTON_NGX_SIGNER|NOTPROTON_NVAPI_DRIVER|NOTPROTON_DRIVER_VERSION|NOTPROTON_STDOUT_NULL|NOTPROTON_VSYNC|NOTPROTON_HIDE_WINE_EXPORTS|NOTPROTON_ROCKSTAR_DXGI|CX_ACTIVE_GRAPHICS_BACKEND|VK_ICD_FILENAMES|VK_DRIVER_FILES|VK_LOADER_DRIVERS_SELECT)=.*/\1/p'); do
   eval "value=\$$name"
   # shellcheck disable=SC2154 # eval assigns value on the line above
   set -- --env "$name=$value" "$@"
