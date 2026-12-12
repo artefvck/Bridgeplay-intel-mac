@@ -741,7 +741,7 @@ final class SystemStatus {
         guard canInstall else { return }
         await perform(from: OptiScaler.step, retryAfterStoppingLeftovers: { await self.installOptiScaler() }) { progress in
             _ = try await OptiScaler.installPayload { progress($0.label) }
-            return String(localized: "OptiScaler is staged. Enable it per game under Frame Generation Engine.")
+            return String(localized: "OptiScaler is staged. Enable it per game: Prefixes, right-click the game, OptiScaler, Enable.")
         }
     }
 
