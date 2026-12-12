@@ -1,0 +1,78 @@
+From 66ded4c056964d726e23186bdfe09531738ffda8 Mon Sep 17 00:00:00 2001
+From: artefvck <artefvck07@gmail.com>
+Date: Sat, 12 Dec 2026 11:27:44 +0700
+Subject: [PATCH 04/12] 0004 skip oslist/local-redirect instruments on x86_64
+ (Bridgeplay 823c688+b1de535)
+
+---
+ dylib/hooks/hook_compat.c | 32 ++++++++++++++++++++++++++++++++
+ 1 file changed, 32 insertions(+)
+
+diff --git a/dylib/hooks/hook_compat.c b/dylib/hooks/hook_compat.c
+index eeab7d0..88042e0 100644
+--- a/dylib/hooks/hook_compat.c
++++ b/dylib/hooks/hook_compat.c
+@@ -154,6 +154,15 @@ void np_hooks_compat_publish_originals(void) {
+ // needs the tool pointer in a known register, which only the arm64 site has.
+ static void instrument_oslist_override_gate(void *address, void *ctx_) {
+     (void)address;
++#if defined(__x86_64__)
++    // The x86_64 pattern matches inside BIsCompatibilityToolEnabled's own
++    // helper, where the call result is an enum (0 and 2 mean a tool was
++    // found): forcing it non-zero turns success into failure and disables
++    // compat for every app. Skip until a site with arm64 polarity is found;
++    // the native lookup resolves the default tool unaided there.
++    (void)ctx_;
++    return;
++#endif
+     np_hook_ctx_t *ctx = (np_hook_ctx_t *)ctx_;
+     if (NP_HOOK_RETVAL(ctx) != 0)
+         return;
+@@ -178,6 +187,15 @@ static void instrument_resolver_local_redirect(void *address, void *ctx_) {
+ 
+     // At the gate the tool pointer is the preceding call's result: x0 on arm64,
+     // rax on x86_64 (NP_HOOK_RETVAL is x0 on arm64, so this reads the same there).
++#if defined(__x86_64__)
++    // At the x86_64 gate rax is not the tool pointer (the site was translated
++    // from arm64, where the preceding call's result is in x0): this handler
++    // faults reading through it. Skip until the gate register is confirmed
++    // from the x86_64 disassembly; FindToolForTargetApp and the oslist gate
++    // still route Windows-only apps to a tool without it.
++    (void)ctx_;
++    return;
++#endif
+     uint64_t tool = NP_HOOK_RETVAL(ctx);
+     if (!tool || !np_plausible_ptr(tool))
+         return;
+@@ -251,14 +269,28 @@ static np_patch_entry_t g_hooks[] = {
+     },
+     {
+         .label    = "CCompatManager::GetOSListOverrideForApp.oslist_gate",
++#if defined(__x86_64__)
++        // No signature on x86_64: the pattern lands inside
++        // BIsCompatibilityToolEnabled's helper with inverted polarity (see
++        // the handler), so the entry installs nothing there.
++        .signature = NULL,
++#else
+         .signature = "CCompatManager::GetOSListOverrideForApp.oslist_gate",
++#endif
+         .entry    = (void *)instrument_oslist_override_gate,
+         .trampoline = NULL,
+         .mode     = NP_PATCH_PREHOOK,
+     },
+     {
+         .label    = "CCompatManager::ResolveCompatToolForApp.local_redirect",
++#if defined(__x86_64__)
++        // No signature on x86_64: instrumenting this site corrupts the
++        // function there (Dobby relocation at the translated gate), so the
++        // entry installs nothing. See the handler's own gate.
++        .signature = NULL,
++#else
+         .signature = "CCompatManager::ResolveCompatToolForApp.local_redirect",
++#endif
+         .entry    = (void *)instrument_resolver_local_redirect,
+         .trampoline = NULL,
+         .mode     = NP_PATCH_PREHOOK,
+-- 
+2.56.1
+

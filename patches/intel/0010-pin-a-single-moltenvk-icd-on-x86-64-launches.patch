@@ -1,0 +1,66 @@
+From 6e7318ad57f623222bd36ed3b5d5f99bccc4ca14 Mon Sep 17 00:00:00 2001
+From: artefvck <artefvck07@gmail.com>
+Date: Sat, 12 Dec 2026 12:28:33 +0700
+Subject: [PATCH 10/12] 0010 pin a single MoltenVK ICD on x86_64 launches
+ (Bridgeplay 3b88e36+82eef83, NP-idiomatic)
+
+---
+ dylib/feats/compat_run.sh | 28 +++++++++++++++++++++++++++-
+ 1 file changed, 27 insertions(+), 1 deletion(-)
+
+diff --git a/dylib/feats/compat_run.sh b/dylib/feats/compat_run.sh
+index f076dd8..4ed35ee 100755
+--- a/dylib/feats/compat_run.sh
++++ b/dylib/feats/compat_run.sh
+@@ -1762,6 +1762,31 @@ np_loader() {
+   fi
+ }
+ 
++# On x86_64 the Vulkan loader enumerates every ICD it finds, so a machine with
++# MacPorts AND Homebrew MoltenVK loads two drivers for one GPU. Pin one ICD
++# unless the user picked one (in the environment or through a launch option).
++# Preference: /opt/local (MacPorts, the managed copy) over /usr/local (often a
++# manual copy) over /opt/homebrew.
++pin_moltenvk_icd() {
++  [ "${wine_unix##*/}" = x86_64-unix ] || return 0
++  if [ -n "${VK_ICD_FILENAMES:-}" ] || [ -n "${VK_DRIVER_FILES:-}" ] || \
++     [ -n "${NOTPROTON_ENV_VK_ICD_FILENAMES:-}" ] || [ -n "${NOTPROTON_ENV_VK_DRIVER_FILES:-}" ]; then
++    np_feat_log "vulkan: honoring user-set ICD selection"
++    return 0
++  fi
++  for icd in /opt/local/share/vulkan/icd.d/MoltenVK_icd.json \
++             /usr/local/share/vulkan/icd.d/MoltenVK_icd.json \
++             /opt/homebrew/share/vulkan/icd.d/MoltenVK_icd.json; do
++    if [ -f "$icd" ]; then
++      VK_ICD_FILENAMES=$icd
++      export VK_ICD_FILENAMES
++      np_feat_log "vulkan: pinned single MoltenVK ICD $icd"
++      return 0
++    fi
++  done
++  np_feat_log "vulkan: no MoltenVK ICD found, leaving loader defaults"
++}
++
+ # Keeps Wine from inheriting the prefix and template locks (fd 8 and 9).
+ without_lock_fds() {
+   "$@" 8>&- 9>&-
+@@ -4229,6 +4254,7 @@ elif [ -s "$game_mode_off" ]; then
+   fi
+ fi
+ trap 'np_postexit_run "$?"' EXIT
++pin_moltenvk_icd || true
+ if [ -n "$game_runner" ]; then
+   shim="$HOME/Library/Application Support/notproton/overlay-shim.dylib"
+   inserts="$STEAM_DYLD_INSERT_LIBRARIES"
+@@ -4274,7 +4300,7 @@ NP_FEAT_ENVS
+     eval "value=\$NOTPROTON_ENV_$name"
+     set -- --env "$name=$value" "$@"
+   done
+-  for name in $(env | LC_ALL=C sed -nE 's/^(CX_APPLEGPTK_LIBD3DSHARED_PATH|Steam[A-Za-z0-9]*|(CX_GRAPHICS|CX_X86_EMULATOR|D3DM_|DXMT_|DXVK_|FEX_|MTL_|ROSETTA_)[A-Z0-9_]*)=.*/\1/p'); do
++  for name in $(env | LC_ALL=C sed -nE 's/^(CX_APPLEGPTK_LIBD3DSHARED_PATH|Steam[A-Za-z0-9]*|(CX_GRAPHICS|CX_X86_EMULATOR|D3DM_|DXMT_|DXVK_|FEX_|MTL_|ROSETTA_)[A-Z0-9_]*|VK_ICD_FILENAMES|VK_DRIVER_FILES|VK_LOADER_DRIVERS_SELECT)=.*/\1/p'); do
+     eval "value=\$$name"
+     # shellcheck disable=SC2154 # eval assigns value on the line above
+     set -- --env "$name=$value" "$@"
+-- 
+2.56.1
+
