@@ -45,6 +45,7 @@ struct OptiScalerReleaseTests {
         for path in OptiScaler.current.files.keys {
             try Data("not the pinned dll".utf8).write(to: root.appending(path: path))
         }
-        #expect(Set(OptiScaler.problems(in: root)) == Set(OptiScaler.current.files.keys))
+        #expect(Set(OptiScaler.problems(in: root))
+            == Set(OptiScaler.current.files.keys).subtracting([OptiScalerInstaller.iniFile]))
     }
 }

@@ -5832,6 +5832,58 @@ fi
 compose_dll_overrides
 [ -z "$backend_overrides" ] || graphics_log "backend overrides $backend_overrides"
 
+# OptiScaler is a proxy DLL the game loads itself, dropped next to the exe
+# like a native Windows install. When the engine pick (defaults, per-game
+# conf, or launch options) is optiscaler, stage the pinned payload there
+# before launch and export the slot override for this run. An incumbent
+# slot file is backed up once under backups/; an existing OptiScaler.ini is
+# the player's and kept. Never blocks the launch.
+optiscaler_stage() {
+  [ "$verb" = waitforexitandrun ] || return 0
+  [ "${NOTPROTON_FRAMEGEN_ENGINE:-}" = optiscaler ] || return 0
+  opti_src="$np_support/optiscaler"
+  if [ ! -f "$opti_src/OptiScaler.dll" ]; then
+    gamefix_log "optiscaler: engine chosen but payload not staged; download it on the Status page"
+    return 0
+  fi
+  opti_exe_dir=$(dirname "$1")
+  [ -d "$opti_exe_dir" ] || return 0
+  opti_slot=winmm
+  case ";${WINEDLLOVERRIDES:-};" in
+    *";winmm=n"*) opti_slot=winmm ;;
+    *";version=n"*) opti_slot=version ;;
+    *";dxgi=n"*) opti_slot=dxgi ;;
+    *";d3d12=n"*) opti_slot=d3d12 ;;
+    *";winhttp=n"*) opti_slot=winhttp ;;
+  esac
+  opti_dst="$opti_exe_dir/$opti_slot.dll"
+  if [ -f "$opti_dst" ] && cmp -s "$opti_dst" "$opti_src/OptiScaler.dll"; then
+    gamefix_log "optiscaler: $opti_slot.dll already staged"
+  else
+    if [ -f "$opti_dst" ]; then
+      opti_bak="$np_support/backups/optiscaler-$app_id-$opti_slot.dll.bak"
+      mkdir -p "$np_support/backups" 2>/dev/null || true
+      [ -f "$opti_bak" ] || cp -f "$opti_dst" "$opti_bak" 2>/dev/null || true
+      gamefix_log "optiscaler: backed up incumbent $opti_slot.dll"
+    fi
+    cp -f "$opti_src/OptiScaler.dll" "$opti_dst" 2>/dev/null || return 0
+    gamefix_log "optiscaler: staged proxy as $opti_slot.dll next to $(basename "$1")"
+  fi
+  for opti_f in "$opti_src"/*.dll; do
+    [ -f "$opti_f" ] || continue
+    [ "${opti_f##*/}" = OptiScaler.dll ] && continue
+    cp -f "$opti_f" "$opti_exe_dir/${opti_f##*/}" 2>/dev/null || true
+  done
+  if [ ! -f "$opti_exe_dir/OptiScaler.ini" ]; then
+    cp -f "$opti_src/OptiScaler.ini" "$opti_exe_dir/OptiScaler.ini" 2>/dev/null || true
+  fi
+  case ";${WINEDLLOVERRIDES:-};" in
+    *";$opti_slot=n"*) ;;
+    *) export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:+$WINEDLLOVERRIDES;}$opti_slot=n,b" ;;
+  esac
+}
+optiscaler_stage "$1" || true
+
 bridge_src="$np_support/bridge"
 prefix_steam="$WINEPREFIX/drive_c/Program Files (x86)/Steam"
 verify_runner() {

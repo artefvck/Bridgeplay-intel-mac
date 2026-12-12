@@ -15,10 +15,17 @@ translation, so Bridgeplay ships it as an upscaler swap, not an FG promise.
 1. **Stage once** (Status page → OptiScaler → Download & Set Up): the pinned
    archive is downloaded, hash-verified, and staged flat in
    `~/Library/Application Support/bridgeplay/optiscaler/`.
-2. **Enable per game**: right-click the game in Prefixes → OptiScaler →
-   Enable OptiScaler. That installs the proxy next to the real exe and
-   writes `FRAMEGEN_ENGINE=optiscaler` + `DLLOVERRIDES=<slot>=n,b` into the
-   game's `<appid>.conf`. Disable reverses both.
+2. **Pick the engine, either way** (like a native drop-in, the files land
+   next to the exe; you choose where the pick lives):
+   - *Per game*: right-click the game in Prefixes → OptiScaler → Enable.
+     Places the proxy immediately and pins `FRAMEGEN_ENGINE=optiscaler` +
+     `DLLOVERRIDES=<slot>=n,b` in the game's `<appid>.conf`. Disable
+     reverses both.
+   - *Everywhere*: Game Defaults → Advanced → Frame Generation Engine =
+     OptiScaler. The run script then stages the proxy next to each game's
+     exe at launch (and exports the slot override for that run only).
+     Switching the default back stops loading it; files stay harmlessly
+     in place, like a native install you chose not to use.
 3. **Slot + backup**: the proxy file is `OptiScaler.dll` renamed to the slot
    — `winmm` first, then `version`, `dxgi`, `d3d12`, `winhttp`. An
    incumbent file in the slot is backed up first; removal restores it only
