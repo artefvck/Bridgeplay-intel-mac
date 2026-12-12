@@ -30,7 +30,12 @@ HOST_CC="${HOST_CC:-clang -arch x86_64}"
 HOST_CXX="${HOST_CXX:-clang++ -arch x86_64}"
 
 # The bison and autoconf macOS ships are too old for wine's configure.
-PATH="/opt/homebrew/bin:/opt/homebrew/opt/bison/bin:/opt/homebrew/opt/autoconf/bin:$PATH"
+# Homebrew (arm /opt/homebrew, intel /usr/local) out of the keg-only dirs,
+# or MacPorts (/opt/local) whose bison is current — whichever exist here.
+for _d in /opt/homebrew/bin /opt/homebrew/opt/bison/bin /opt/homebrew/opt/autoconf/bin \
+	/usr/local/opt/bison/bin /usr/local/opt/autoconf/bin /usr/local/bin /opt/local/bin; do
+	[ -d "$_d" ] && PATH="$_d:$PATH"
+done
 export PATH
 
 missing=""

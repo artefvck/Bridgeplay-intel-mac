@@ -71,13 +71,19 @@ for tool in git make cmake curl python3 rsync lipo codesign ditto shasum \
 	i686-w64-mingw32-gcc x86_64-w64-mingw32-gcc; do
 	need "$tool"
 done
-# setup-wine-tree.sh puts Homebrew's keg-only bison first on PATH, macOS's is too old.
-[ -x /opt/homebrew/opt/bison/bin/bison ] || missing="$missing bison(homebrew)"
+# Wine's configure needs a modern bison/autoconf; macOS ships bison 2.3.
+# Accept any bison >= 3 on PATH (Homebrew arm/intel or MacPorts alike).
+bison_new_enough() {
+	_bin=$(command -v bison 2>/dev/null) || return 1
+	_v=$("$_bin" --version 2>/dev/null | head -1 | sed -n 's/.* \([0-9][0-9]*\)\.[0-9].*/\1/p')
+	[ -n "$_v" ] && [ "$_v" -ge 3 ]
+}
+bison_new_enough || missing="$missing bison>=3"
 xcrun --find swift >/dev/null 2>&1 || missing="$missing swift"
 xcrun --find actool >/dev/null 2>&1 || missing="$missing actool"
 if [ -n "$missing" ]; then
 	echo "==> missing:$missing" >&2
-	echo "    brew install cmake mingw-w64 bison flex, and install Xcode" >&2
+	echo "    brew install cmake mingw-w64 bison flex (or the MacPorts equivalents), and install Xcode" >&2
 	exit 1
 fi
 if [ "$run_checks" -eq 1 ]; then
@@ -210,7 +216,7 @@ fi
 font_tools=$(sed -n 's/^ *FONT_TOOLS: "\(.*\)"$/\1/p' .github/workflows/app.yml)
 for tool in fontforge gpatch; do
 	command -v "$tool" >/dev/null 2>&1 || [ -x "$(brew --prefix 2>/dev/null)/opt/$tool/bin/$tool" ] \
-		|| { echo "==> $tool is missing, run: brew install fontforge gpatch" >&2; exit 1; }
+		|| { echo "==> $tool is missing, run: brew install $tool (or port install $tool)" >&2; exit 1; }
 done
 if [ ! -x scratch/fontvenv/bin/makeotfexe ] || [ "$(cat scratch/fontvenv/.tools 2>/dev/null)" != "$font_tools" ]; then
 	# A venv shared by worktree-seed.sh belongs to the other checkout: replace the link, not that venv.
