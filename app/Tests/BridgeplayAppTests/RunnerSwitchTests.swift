@@ -734,7 +734,7 @@ struct RunnerRemovalTests {
         let link = runners.appending(path: "crossover-27")
         try fm.createSymbolicLink(at: link, withDestinationURL: real)
         let printed = real.path(percentEncoded: false).withCString { path in
-            realpath(path, nil).map { defer { free($0) }; return String(cString: $0) }
+            realpath(path, nil).map { ptr in defer { free(ptr) }; return String(cString: ptr) }
         } ?? ""
         let ps = dir.appending(path: "ps")
         try """
