@@ -765,7 +765,7 @@ struct StatusView: View {
         } else {
             StatusRow(
                 title: "OptiScaler",
-                value: String(localized: "\(OptiScaler.current.name) is staged. Enable it per game under Frame Generation Engine."),
+                value: String(localized: "\(OptiScaler.current.name) is staged. Enable it per game: Prefixes, right-click the game, OptiScaler, Enable."),
                 tone: .ok
             )
         }
@@ -782,7 +782,7 @@ struct StatusView: View {
                 value: String(localized: "\(new) is available. Games keep \(old) until you update."),
                 tone: .warning,
                 action: StatusAction(
-                    label: String(localized: "Update to \(new)"),
+                    label: String(localized: "Download & Set Up"),
                     help: String(localized: "Download \(new) and set it up. \(old) stays installed."),
                     isEnabled: status.canInstall
                 ) { Task { await status.installWinecxEngine() } }
