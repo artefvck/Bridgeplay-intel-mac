@@ -123,6 +123,7 @@ struct OptiScalerInstallerTests {
         #expect(ini.contains("FGInput=nofg"))
         #expect(ini.contains("FGOutput=nofg"))
         #expect(ini.contains("[Upscalers]"))
+        #expect(ini.contains("ShortcutKey=0x24"))
         #expect(ini.contains("Dx12Upscaler=auto"))
         #expect(!ini.contains("Enabled=true"))
     }
