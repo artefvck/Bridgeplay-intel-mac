@@ -99,7 +99,7 @@ cat >"\$1/Contents/Info.plist" <<PLIST
 <key>CFBundleShortVersionString</key><string>\$2</string>
 <key>CFBundleVersion</key><string>\$3</string>
 <key>BridgeplayChannel</key><string>\${4:-stable}</string>
-<key>LSMinimumSystemVersion</key><string>26.0</string>
+<key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>SUPublicEDKey</key><string>$test_pub</string>
 </dict></plist>
 PLIST
@@ -488,7 +488,7 @@ items() {
 # feed_is NAME EXPECTED [FILE]: the published feed (or FILE) passes the guard and has these items.
 feed_is() {
 	_f=${3:-$(feed)}
-	if beta_feed_guard "$_f" 26.0 2>"$work/err"; then pass; else fail "$1: the feed fails its guard: $(cat "$work/err")"; fi
+	if beta_feed_guard "$_f" 15.0 2>"$work/err"; then pass; else fail "$1: the feed fails its guard: $(cat "$work/err")"; fi
 	expect_eq "$1" "$2" "$(items "$_f")"
 	expect_eq "$1: one containsBetas, on the stable" 1 \
 		"$(xp "$_f" "count(//*[local-name()='item'][not(*[local-name()='channel'])]/*[local-name()='containsBetas' and namespace-uri()='$BRIDGEPLAY_NS'])")"
@@ -640,32 +640,32 @@ variant() { # variant NAME SED [KEY]: the feed edited with SED, signed again
 	printf '%s\n' "$work/$1.xml"
 }
 g=$(variant good 's/x/x/')
-expect_code "guard: a good feed" 0 beta_feed_guard "$g" 26.0 82
-expect_code "guard: a build not in it" 1 beta_feed_guard "$g" 26.0 99
+expect_code "guard: a good feed" 0 beta_feed_guard "$g" 15.0 82
+expect_code "guard: a build not in it" 1 beta_feed_guard "$g" 15.0 99
 expect_has "guard: the build is named" "does not carry build 99" "$out"
 g=$(variant nochannel 's#<sparkle:channel>beta</sparkle:channel>##')
-expect_code "guard: two stables" 1 beta_feed_guard "$g" 26.0
+expect_code "guard: two stables" 1 beta_feed_guard "$g" 15.0
 expect_has "guard: two stables named" "2 stable items" "$out"
 g=$(variant critical 's#<sparkle:channel>beta<#<sparkle:channel>alpha<#')
-expect_code "guard: an unknown channel" 1 beta_feed_guard "$g" 26.0
+expect_code "guard: an unknown channel" 1 beta_feed_guard "$g" 15.0
 expect_has "guard: the channel named" "channel 'alpha'" "$out"
 g=$(variant below 's#<sparkle:version>82<#<sparkle:version>80<#')
-expect_code "guard: a beta below the stable" 1 beta_feed_guard "$g" 26.0
+expect_code "guard: a beta below the stable" 1 beta_feed_guard "$g" 15.0
 expect_has "guard: below named" "not above the stable's build 81" "$out"
 g=$(variant noprefix 's#xmlns:bridgeplay=#xmlns:bp=#; s#bridgeplay:containsBetas#bp:containsBetas#g')
-expect_code "guard: another prefix" 1 beta_feed_guard "$g" 26.0
+expect_code "guard: another prefix" 1 beta_feed_guard "$g" 15.0
 expect_has "guard: the spelling named" "spelled bridgeplay:containsBetas" "$out"
 g=$(variant label 's#<sparkle:shortVersionString>0.7.65-beta.1<#<sparkle:shortVersionString>0.7.65<#')
-expect_code "guard: a beta with a stable label" 1 beta_feed_guard "$g" 26.0
+expect_code "guard: a beta with a stable label" 1 beta_feed_guard "$g" 15.0
 expect_has "guard: the label named" "not X.Y.Z-beta.N" "$out"
 g=$(variant url 's#/v0.7.65-beta.1/Bridgeplay.zip#/v0.7.64/Bridgeplay.zip#')
-expect_code "guard: an enclosure on another tag" 1 beta_feed_guard "$g" 26.0
+expect_code "guard: an enclosure on another tag" 1 beta_feed_guard "$g" 15.0
 g=$(variant otherkey 's/x/x/' "$other_key")
-expect_code "guard: another key" 1 beta_feed_guard "$g" 26.0
+expect_code "guard: another key" 1 beta_feed_guard "$g" 15.0
 expect_has "guard: the signature named" "feed signature that does not verify" "$out"
-expect_code "guard: unsigned" 1 beta_feed_guard "$base" 26.0
+expect_code "guard: unsigned" 1 beta_feed_guard "$base" 15.0
 sed 's#<sparkle:version>82<#<sparkle:version>83<#' "$(variant good2 's/x/x/')" >"$work/tampered.xml"
-expect_code "guard: edited after signing" 1 beta_feed_guard "$work/tampered.xml" 26.0
+expect_code "guard: edited after signing" 1 beta_feed_guard "$work/tampered.xml" 15.0
 
 # --- R1: main bumped and unreleased; a race on the claim -----------------------------------
 

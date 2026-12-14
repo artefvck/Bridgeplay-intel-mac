@@ -4,7 +4,7 @@ import Foundation
 // What the Setup Assistant checks and installs before Bridgeplay itself: the Mac, Rosetta,
 // Steam and the user's Steam sign-in.
 enum SetupChecks {
-    static let minimumMacOS = 26
+    static let minimumMacOS = 15
     static let requiredBytes: Int64 = 3 * 1_000_000_000
     static let steamInstaller = URL(string: "https://cdn.akamai.steamstatic.com/client/installer/steam.dmg")!
 

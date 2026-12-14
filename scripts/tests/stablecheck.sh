@@ -116,7 +116,7 @@ cat >"\$1/Contents/Info.plist" <<PLIST
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>\$2</string>
 <key>CFBundleVersion</key><string>\$3</string>
-<key>LSMinimumSystemVersion</key><string>\${4:-26.0}</string>
+<key>LSMinimumSystemVersion</key><string>\${4:-15.0}</string>
 <key>SUPublicEDKey</key><string>$test_pub</string>
 </dict></plist>
 PLIST
@@ -150,7 +150,7 @@ variant() {
 	"$sparkle/sign_update" --ed-key-file "${3:-$test_key}" "$gfeed/$1.xml" >/dev/null
 	printf '%s\n' "$gfeed/$1.xml"
 }
-guard() { feed_guard "$1" 0.7.64 81 "$url" 26.0 "$zipf"; }
+guard() { feed_guard "$1" 0.7.64 81 "$url" 15.0 "$zipf"; }
 
 f=$(variant good 's/x/x/')
 expect_code "a good feed passes" 0 guard "$f"
@@ -200,9 +200,9 @@ f=$(variant nocontains 's#<bridgeplay:containsBetas>[^<]*</bridgeplay:containsBe
 expect_code "a missing containsBetas is refused" 1 guard "$f"
 expect_has "containsBetas is named" "0 containsBetas elements" "$out"
 
-f=$(variant oldmac 's#<sparkle:minimumSystemVersion>26.0<#<sparkle:minimumSystemVersion>15.0<#')
+f=$(variant oldmac 's#<sparkle:minimumSystemVersion>15.0<#<sparkle:minimumSystemVersion>26.0<#')
 expect_code "another minimum macOS is refused" 1 guard "$f"
-expect_has "the minimum is named" "asks for macOS '15.0'" "$out"
+expect_has "the minimum is named" "asks for macOS '26.0'" "$out"
 
 # --- fixture: a bare remote, a clone with the release scripts, stubs ---------------------
 
@@ -526,7 +526,7 @@ expect_has "today: ledger tail" "promoted-from: none
 contains-betas: none
 -->" "$today"
 expect_has "today: the Build line stays" "Build 81, based on NotProton 1.2.0." "$today"
-expect_code "today: the feed passes I-6" 0 feed_guard "$appcast" 0.7.64 81 "$url" 26.0 "$fx/out/release/bridgeplay/Bridgeplay.zip"
+expect_code "today: the feed passes I-6" 0 feed_guard "$appcast" 0.7.64 81 "$url" 15.0 "$fx/out/release/bridgeplay/Bridgeplay.zip"
 expect_eq "today: an empty containsBetas" "" "$(xp "$appcast" "string(//*[local-name()='containsBetas'])")"
 expect_eq "today: one containsBetas" 1 "$(xp "$appcast" "count(//*[local-name()='containsBetas'])")"
 legacy_feed=$fx/out/release/legacy/appcast.xml
@@ -548,10 +548,10 @@ expect_not "throwaway: the feed itself verifies" "feed signature that does not v
 expect_eq "throwaway: the feed is signed" 1 "$(grep -c 'sparkle-signatures:' "$appcast")"
 
 # An app asking for another macOS stops the release instead of a feed edit.
-make_app "$fx/build/Bridgeplay.app" 0.7.64 81 15.0
+make_app "$fx/build/Bridgeplay.app" 0.7.64 81 26.0
 expect_code "another LSMinimumSystemVersion" 1 dry
-expect_has "the minimum macOS is checked" "would stop here: the app's LSMinimumSystemVersion is '15.0', not 26.0" "$out"
-expect_has "and the feed is not edited to fit" "does not ask for macOS 26.0" "$out"
+expect_has "the minimum macOS is checked" "would stop here: the app's LSMinimumSystemVersion is '26.0', not 15.0" "$out"
+expect_has "and the feed is not edited to fit" "does not ask for macOS 15.0" "$out"
 rm -rf "$fx/build"
 
 # --- claims -----------------------------------------------------------------------------
@@ -625,7 +625,7 @@ expect_eq "the ledger zip" "$(jq -r 'map(select(.tag_name == "v0.7.64"))[0].asse
 expect_eq "the old Build line" 81 "$(printf '%s\n' "$body" | legacy_build)"
 mkdir -p "$work/published"
 gh release download v0.7.64 -p appcast.xml -D "$work/published" --clobber
-expect_code "the published feed passes I-6" 0 feed_guard "$work/published/appcast.xml" 0.7.64 81 "$url" 26.0
+expect_code "the published feed passes I-6" 0 feed_guard "$work/published/appcast.xml" 0.7.64 81 "$url" 15.0
 expect_eq "the published feed's signature is the ledger's" "$(printf '%s\n' "$body" | ledger_field ed-signature)" \
 	"$(xp "$work/published/appcast.xml" "string(//*[local-name()='enclosure']/@*[local-name()='edSignature'])")"
 expect_code "a third run" 1 release

@@ -58,8 +58,8 @@ Three moving parts — an app that sets everything up, a dylib inside Steam, pat
    `hooks/hook_spawn.c` strips `DYLD_INSERT_LIBRARIES` from child processes — keep true for any new
    spawn path (`make spawn-env`).
 3. **Signatures → hooks.** Steam addresses come **only** from the running slice's database,
-   `signatures/macos.arm64/<build>.json` (or `macos.x86_64/` on Intel; absent until an Intel
-   database ships, so Intel Steam hooks stay off), highest-numbered wins, resolved by
+   `signatures/macos.arm64/<build>.json` (or `macos.x86_64/` on Intel — one database ships,
+   build 1794536281, so Intel hooks are on for that build only), highest-numbered wins, resolved by
    `dylib/resolver/` (`np_resolve_signatures`). Never guess an address: unresolved
    `steamclient.dylib` signature ⇒ none of its hooks; unresolved `steamui` signature ⇒ only
    that hook off. Hooks (`hooks/hooks.c: np_hooks_install_all`, Dobby) group as steamclient
@@ -187,7 +187,7 @@ at build time (`scripts/stamp-beta.sh`). See [docs/RELEASING.md](docs/RELEASING.
 | `app/Sources/BridgeplayApp/App.swift` | SwiftUI `App` scene; `@State` models passed via `.environment(...)`. |
 | `app/Sources/BridgeplayApp/Model/SteamInstaller.swift` | Patching Steam (`installIfChanged`, `allowsResigning`). |
 | `app/Sources/BridgeplayApp/Model/FreeEngine*.swift`, `Support/SignedPin.swift`, `Model/NtdllPatcher.swift` | sha256 pins for engines/shipped binaries; pin mismatch throws / shows "Update & Set Up". |
-| `app/Info.plist` | Bundle id `com.bridgeplay.Bridgeplay`, `LSMinimumSystemVersion 26.0`, Sparkle feed/key. |
+| `app/Info.plist` | Bundle id `com.bridgeplay.Bridgeplay`, `LSMinimumSystemVersion 15.0`, Sparkle feed/key. |
 | `dylib/core/loader.c` | `np_init` constructor / `np_fini`; sigdb pick (highest wins). |
 | `dylib/feats/compat.c` | Compat-tool manifest emission (`bridgeplay-proton*`). |
 | `dylib/feats/compat_run.sh` | Per-launch everything (6343 lines): verbs, `select_backend()`, `gamefix_reason`, launcher bundle, exec. |
@@ -211,8 +211,10 @@ are gitignored — never commit.
   Command Line Tools cannot build the app (no `actool`/`xcstringstool`); `Makefile` and
   `build-local.sh` auto-export `DEVELOPER_DIR` for their own process — never run `xcode-select`.
 - **Version floors differ — don't conflate:** dylib/helpers compile for macOS 15.0 (`MIN_VER`);
-  SwiftPM `platforms: [.macOS("15.0")]`; but the app bundle minimum is **26.0** and `make mincheck`
-  holds every bundle binary to 26.0 (`MINCHECK_VER`/`GLASS_SDK`).
+  SwiftPM `platforms: [.macOS("15.0")]`; the app bundle minimum is also **15.0**
+  (`LSMinimumSystemVersion`, `SetupChecks.minimumMacOS` — this branch's Intel floor), while
+  `make mincheck` fails any bundle binary needing more than 26.0 and requires the main binary
+  built against SDK 26.0+ (`MINCHECK_VER`/`GLASS_SDK`).
 - **Package manager:** SwiftPM only. No Brewfile, `*.toml`, `.swiftlint.yml`, `*.xcconfig`, or
   entitlements file, and none is needed. Homebrew is ad hoc (`cmake mingw-w64 bison flex fontforge
   gpatch`); Python deps go in pinned venvs (`dmgbuild==1.6.7`, fonttools). Prerequisites gate in

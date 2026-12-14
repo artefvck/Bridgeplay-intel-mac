@@ -92,8 +92,8 @@ done
 
 slug=raymondchins/Bridgeplay
 legacy_slug=raymondchins/NotProton-WineHQ
-# Bridgeplay needs macOS 26 (SetupChecks.minimumMacOS); older Macs are not offered updates.
-min_macos=26.0
+# The app's LSMinimumSystemVersion (SetupChecks.minimumMacOS); older Macs are not offered updates.
+min_macos=15.0
 
 die() { echo "==> $*" >&2; exit 1; }
 

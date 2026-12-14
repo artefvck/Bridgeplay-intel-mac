@@ -111,7 +111,7 @@ the release stops.
 
 The stable feed (I-6) must have exactly one item, no `sparkle:channel`, a plain `X.Y.Z` short
 version, this build, its enclosure on this tag with an EdDSA signature, `minimumSystemVersion`
-26.0, one `containsBetas`, and a valid feed signature. The legacy NotProton feed (`--legacy-feed`)
+15.0, one `containsBetas`, and a valid feed signature. The legacy NotProton feed (`--legacy-feed`)
 stays as it was: unsigned, with no `containsBetas`. `make stablecheck` covers all of this with a
 local repository, a stub `gh`, a throwaway key and Sparkle's own tools.
 
@@ -234,7 +234,7 @@ only after the user confirms. Without the key, that section appears only while t
    (see Stable releases and betas), claims `build/<build>` for HEAD, and stops if another commit
    holds it: bump again, which reads the current H. It then builds with
    `scripts/build-local.sh --checks`, signs the app with the Developer ID and notarizes it (see
-   Signing), and checks that the app's `LSMinimumSystemVersion` is 26.0, the
+   Signing), and checks that the app's `LSMinimumSystemVersion` is 15.0, the
    `minimumSystemVersion` the appcast must carry. It signs the zip with the EdDSA key in the login
    keychain, writes the appcast, adds `containsBetas` to it, signs the appcast itself and checks
    it (I-6), builds the notarized DMG and native installer, and uploads all four to `vX.Y.Z`.

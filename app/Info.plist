@@ -34,7 +34,7 @@
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.utilities</string>
 	<key>LSMinimumSystemVersion</key>
-	<string>26.0</string>
+	<string>15.0</string>
 	<key>NSDownloadsFolderUsageDescription</key>
 	<string>Bridgeplay looks in Downloads for Apple's Game Porting Toolkit disk image so you don't have to find it.</string>
 	<key>NSHumanReadableCopyright</key>
