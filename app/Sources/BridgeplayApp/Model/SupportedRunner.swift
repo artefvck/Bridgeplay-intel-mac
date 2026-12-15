@@ -141,7 +141,8 @@ enum SupportedRunners {
                     tool: CompatTool(name: name, flavor: tool.flavor, display: tool.display), build: build.id
                 ))
             }
-        }.filter { $0.tool.flavor != .fex || fexAvailable || kept.contains($0.name) }
+        }
+        served = served.filter { $0.tool.flavor != .fex || fexAvailable || kept.contains($0.name) }
             .filter { arm64Available || !FreeEngineArm64.toolNames.contains($0.name) }
         func rank(_ tool: InstalledTool) -> Int {
             toolPreference.firstIndex(of: tool.name) ?? toolPreference.count
