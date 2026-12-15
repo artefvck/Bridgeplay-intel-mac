@@ -1,8 +1,7 @@
-From 63c21b29ffaf752a6bc29d632ea7584f5c47c696 Mon Sep 17 00:00:00 2001
+From 04dba9d56ba8b161c1ad503795b8eb7ae2fdc30f Mon Sep 17 00:00:00 2001
 From: artefvck <artefvck07@gmail.com>
-Date: Sat, 12 Dec 2026 12:41:05 +0700
-Subject: [PATCH 12/12] 0012 don't require arm64 lsteamclient on Intel hosts
- (Bridgeplay 66c64a1)
+Date: Tue, 15 Dec 2026 22:17:52 +0700
+Subject: [PATCH 12/13] 0012 don't require arm64 lsteamclient on Intel hosts
 
 ---
  .../NotProtonApp/Model/BridgePayload.swift    | 49 +++++++++++--------
@@ -10,7 +9,7 @@ Subject: [PATCH 12/12] 0012 don't require arm64 lsteamclient on Intel hosts
  2 files changed, 32 insertions(+), 21 deletions(-)
 
 diff --git a/app/Sources/NotProtonApp/Model/BridgePayload.swift b/app/Sources/NotProtonApp/Model/BridgePayload.swift
-index 379547c..a050a6e 100644
+index 379547cf..a050a6e5 100644
 --- a/app/Sources/NotProtonApp/Model/BridgePayload.swift
 +++ b/app/Sources/NotProtonApp/Model/BridgePayload.swift
 @@ -13,28 +13,35 @@ enum BridgePayload {
@@ -71,7 +70,7 @@ index 379547c..a050a6e 100644
      struct Located: Sendable {
          let sources: [(source: URL, bridgePaths: [String])]
 diff --git a/app/Sources/NotProtonApp/Model/PayloadState.swift b/app/Sources/NotProtonApp/Model/PayloadState.swift
-index 0efabe3..b2a8e66 100644
+index 0efabe3f..b2a8e663 100644
 --- a/app/Sources/NotProtonApp/Model/PayloadState.swift
 +++ b/app/Sources/NotProtonApp/Model/PayloadState.swift
 @@ -97,6 +97,10 @@ enum PayloadInspector {

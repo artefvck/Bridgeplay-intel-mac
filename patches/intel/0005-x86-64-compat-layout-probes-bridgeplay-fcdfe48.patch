@@ -1,15 +1,14 @@
-From 4f31ee8c471960fffe9e2746a43f3dddace23da0 Mon Sep 17 00:00:00 2001
+From b93fe1383d0e86f0e61949d258d2444fecae86a5 Mon Sep 17 00:00:00 2001
 From: artefvck <artefvck07@gmail.com>
-Date: Sat, 12 Dec 2026 11:35:12 +0700
-Subject: [PATCH 05/12] 0005 x86_64 compat-layout probes (Bridgeplay fcdfe48,
- NP-idiomatic head)
+Date: Tue, 15 Dec 2026 22:17:51 +0700
+Subject: [PATCH 05/13] 0005 x86_64 compat-layout probes (Bridgeplay fcdfe48,
 
 ---
  dylib/feats/compat.c | 276 ++++++++++++++++++++++++++++++++++++++++++-
  1 file changed, 273 insertions(+), 3 deletions(-)
 
 diff --git a/dylib/feats/compat.c b/dylib/feats/compat.c
-index 607db2f..8bdda32 100644
+index 607db2fa..8bdda326 100644
 --- a/dylib/feats/compat.c
 +++ b/dylib/feats/compat.c
 @@ -104,6 +104,63 @@ static int ensure_dir(const char *path) {

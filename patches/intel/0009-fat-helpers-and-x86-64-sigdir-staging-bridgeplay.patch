@@ -1,18 +1,17 @@
-From f478119d8500e970488ed07cd531be18cc589a7b Mon Sep 17 00:00:00 2001
+From 7b6cb973beabd316b8c9a1e3186c63d1217f482e Mon Sep 17 00:00:00 2001
 From: artefvck <artefvck07@gmail.com>
-Date: Sat, 12 Dec 2026 12:24:35 +0700
-Subject: [PATCH 09/12] 0009 fat helpers and x86_64 sigdir staging (Bridgeplay
- 5f46a1f remainder)
+Date: Tue, 15 Dec 2026 22:17:51 +0700
+Subject: [PATCH 09/13] 0009 fat helpers and x86_64 sigdir staging (Bridgeplay
 
 ---
  Makefile | 38 +++++++++++++++++++++++++++-----------
  1 file changed, 27 insertions(+), 11 deletions(-)
 
 diff --git a/Makefile b/Makefile
-index ba2dbd7..acafb31 100644
+index 53581d8c..c154d679 100644
 --- a/Makefile
 +++ b/Makefile
-@@ -782,15 +782,18 @@ iconmaker: $(ICONMAKER)
+@@ -812,15 +812,18 @@ iconmaker: $(ICONMAKER)
  
  $(ICONMAKER): helpers/iconmaker.swift helpers/iconmaker.h dylib/util/peicon.c dylib/util/peicon.h dylib/util/pe.c dylib/util/pe.h helpers/shortcuts.h helpers/shortcuts.c
  	@mkdir -p $(OUT_DIR)
@@ -40,7 +39,7 @@ index ba2dbd7..acafb31 100644
  	@echo "==> Built $@"
  
  APPINFO := $(OUT_DIR)/appinfo
-@@ -799,7 +802,10 @@ appinfo: $(APPINFO)
+@@ -829,7 +832,10 @@ appinfo: $(APPINFO)
  
  $(APPINFO): helpers/appinfo.swift
  	@mkdir -p $(OUT_DIR)
@@ -52,7 +51,7 @@ index ba2dbd7..acafb31 100644
  	@echo "==> Built $@"
  
  OWNLAUNCH := $(OUT_DIR)/ownlaunch
-@@ -809,7 +815,10 @@ ownlaunch: $(OWNLAUNCH)
+@@ -839,7 +845,10 @@ ownlaunch: $(OWNLAUNCH)
  # Hardened so the Steam Overlay and plugins don't load into ownlaunch before the game.
  $(OWNLAUNCH): helpers/ownlaunch.c
  	@mkdir -p $(OUT_DIR)
@@ -64,7 +63,7 @@ index ba2dbd7..acafb31 100644
  	codesign -f -s - --options runtime $@
  	@echo "==> Built $@"
  
-@@ -855,6 +864,11 @@ sigdb-install:
+@@ -885,6 +894,11 @@ sigdb-install:
  	@mkdir -p "$(SUPPORT_DIR)/signatures/macos.arm64"
  	cp -f signatures/macos.arm64/*.json "$(SUPPORT_DIR)/signatures/macos.arm64/"
  	@echo "==> Installed: $(SUPPORT_DIR)/signatures/macos.arm64"
@@ -76,7 +75,7 @@ index ba2dbd7..acafb31 100644
  
  LAUNCHABLE_BUNDLES := $(HOME)/Desktop/NotProton.app /Applications/NotProton.app
  
-@@ -905,6 +919,7 @@ fonts:
+@@ -935,6 +949,7 @@ fonts:
  
  app-payload: $(TARGET) $(OVERLAY_SHIM) $(PLUGIN_HOST) $(NPLOAD) $(ICONMAKER) $(APPINFO) $(OWNLAUNCH)
  	@mkdir -p "$(APP_PAYLOAD)/signatures/macos.arm64"
@@ -84,7 +83,7 @@ index ba2dbd7..acafb31 100644
  	@mkdir -p "$(APP_PAYLOAD)/bridge"
  	cp -f $(TARGET) "$(APP_PAYLOAD)/notproton.dylib"
  	cp -f $(OVERLAY_SHIM) "$(APP_PAYLOAD)/overlay-shim.dylib"
-@@ -914,6 +929,7 @@ app-payload: $(TARGET) $(OVERLAY_SHIM) $(PLUGIN_HOST) $(NPLOAD) $(ICONMAKER) $(A
+@@ -944,6 +959,7 @@ app-payload: $(TARGET) $(OVERLAY_SHIM) $(PLUGIN_HOST) $(NPLOAD) $(ICONMAKER) $(A
  	cp -f $(OWNLAUNCH) "$(APP_PAYLOAD)/ownlaunch"
  	cp -f dylib/feats/compat_run.sh "$(APP_PAYLOAD)/run"
  	cp -f signatures/macos.arm64/*.json "$(APP_PAYLOAD)/signatures/macos.arm64/"

@@ -1,8 +1,7 @@
-From 9d05ab71665e601b328f5ef97183220fd6d83f87 Mon Sep 17 00:00:00 2001
+From e87ce5c443e4a6e376b6fd59baab47c09163287b Mon Sep 17 00:00:00 2001
 From: artefvck <artefvck07@gmail.com>
-Date: Sat, 12 Dec 2026 11:50:18 +0700
-Subject: [PATCH 07/12] 0007 x86_64 shortcuts layout probe and shared RTTI
- walker (Bridgeplay 6a70dd6)
+Date: Tue, 15 Dec 2026 22:17:51 +0700
+Subject: [PATCH 07/13] 0007 x86_64 shortcuts layout probe and shared RTTI
 
 ---
  dylib/feats/usershortcuts.c | 167 ++++++++++++++++++++++++-
@@ -10,7 +9,7 @@ Subject: [PATCH 07/12] 0007 x86_64 shortcuts layout probe and shared RTTI
  2 files changed, 283 insertions(+), 126 deletions(-)
 
 diff --git a/dylib/feats/usershortcuts.c b/dylib/feats/usershortcuts.c
-index 308e50a..5fc4a76 100644
+index 308e50ae..5fc4a766 100644
 --- a/dylib/feats/usershortcuts.c
 +++ b/dylib/feats/usershortcuts.c
 @@ -49,12 +49,74 @@ static uintptr_t g_vptr;
@@ -201,7 +200,7 @@ index 308e50a..5fc4a76 100644
      if (!set_shortcut_exe) return 0;
  
 diff --git a/dylib/resolver/anchor.c b/dylib/resolver/anchor.c
-index ea0aeb6..6e278f6 100644
+index ea0aeb69..6e278f6e 100644
 --- a/dylib/resolver/anchor.c
 +++ b/dylib/resolver/anchor.c
 @@ -7,34 +7,142 @@

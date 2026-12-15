@@ -1,8 +1,7 @@
-From bcb2987d36bb5e11765bfe1c1b03b3975a46b63e Mon Sep 17 00:00:00 2001
+From 14dc0fa09c8598b7d1964552eaffc7d2a31dd3e8 Mon Sep 17 00:00:00 2001
 From: artefvck <artefvck07@gmail.com>
-Date: Sat, 12 Dec 2026 11:57:28 +0700
-Subject: [PATCH 08/12] 0008 x86_64 signature database for Steam build
- 1794536281 (Bridgeplay e0366d5, verified 24/24 sole-match locally)
+Date: Tue, 15 Dec 2026 22:17:51 +0700
+Subject: [PATCH 08/13] 0008 x86_64 signature database for Steam build
 
 ---
  dylib/resolver/anchor.c                 |   7 +-
@@ -11,7 +10,7 @@ Subject: [PATCH 08/12] 0008 x86_64 signature database for Steam build
  create mode 100644 signatures/macos.x86_64/1794536281.json
 
 diff --git a/dylib/resolver/anchor.c b/dylib/resolver/anchor.c
-index 6e278f6..7071894 100644
+index 6e278f6e..7071894a 100644
 --- a/dylib/resolver/anchor.c
 +++ b/dylib/resolver/anchor.c
 @@ -128,9 +128,10 @@ uintptr_t np_rtti_vptr(const struct mach_header_64 *mh, intptr_t slide,
@@ -30,7 +29,7 @@ index 6e278f6..7071894 100644
                              const np_anchor_t *anchor) {
 diff --git a/signatures/macos.x86_64/1794536281.json b/signatures/macos.x86_64/1794536281.json
 new file mode 100644
-index 0000000..45b1a6b
+index 00000000..45b1a6ba
 --- /dev/null
 +++ b/signatures/macos.x86_64/1794536281.json
 @@ -0,0 +1,207 @@

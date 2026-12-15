@@ -1,15 +1,14 @@
-From 720a6c940eff187a34a043b562488432a98a9ebe Mon Sep 17 00:00:00 2001
+From f682d355e0a470230b3594b79e089c7d64d0888d Mon Sep 17 00:00:00 2001
 From: artefvck <artefvck07@gmail.com>
-Date: Sat, 12 Dec 2026 11:43:00 +0700
-Subject: [PATCH 06/12] 0006 x86_64 WebUI registry probes (Bridgeplay
- 5363c3b+6a70dd6 webui parts)
+Date: Tue, 15 Dec 2026 22:17:51 +0700
+Subject: [PATCH 06/13] 0006 x86_64 WebUI registry probes (Bridgeplay
 
 ---
  dylib/feats/webui.c | 127 +++++++++++++++++++++++++++++++++++++++++++-
  1 file changed, 125 insertions(+), 2 deletions(-)
 
 diff --git a/dylib/feats/webui.c b/dylib/feats/webui.c
-index f570cfc..d804bca 100644
+index f570cfc3..d804bca5 100644
 --- a/dylib/feats/webui.c
 +++ b/dylib/feats/webui.c
 @@ -8,10 +8,12 @@

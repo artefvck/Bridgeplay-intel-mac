@@ -1,14 +1,14 @@
-From 874e1e6ac5930276a602498f39ece733666b05e4 Mon Sep 17 00:00:00 2001
+From f2a16c39355e7c665ac70fe11e0f84b9bd187b35 Mon Sep 17 00:00:00 2001
 From: artefvck <artefvck07@gmail.com>
-Date: Sat, 12 Dec 2026 11:23:00 +0700
-Subject: [PATCH 02/12] 0002 build dual arch (rebased onto bbcf0fd)
+Date: Tue, 15 Dec 2026 22:17:50 +0700
+Subject: [PATCH 02/13] 0002 build dual arch (rebased onto 0da2459)
 
 ---
  Makefile | 63 +++++++++++++++++++++++++++++++++++++++-----------------
  1 file changed, 44 insertions(+), 19 deletions(-)
 
 diff --git a/Makefile b/Makefile
-index abab1d0..ba2dbd7 100644
+index 99689065..53581d8c 100644
 --- a/Makefile
 +++ b/Makefile
 @@ -1,5 +1,9 @@
@@ -44,7 +44,7 @@ index abab1d0..ba2dbd7 100644
  
  SRCS := \
  	dylib/core/loader.c \
-@@ -70,12 +81,20 @@ NATIVE_RUN_H  := $(GENERATED_DIR)/native_run.h
+@@ -71,12 +82,20 @@ NATIVE_RUN_H  := $(GENERATED_DIR)/native_run.h
  NATIVE_RUN_SH := $(GENERATED_DIR)/native_run.sh
  CFLAGS += -I$(GENERATED_DIR)
  
@@ -66,8 +66,8 @@ index abab1d0..ba2dbd7 100644
 + -dynamiclib -install_name @rpath/notproton.dylib
  
  .PHONY: all clean rebuild dobby deploy dylib dylib-install sigcheck fonts fonts-install app-payload app app-zip \
-         anchorcheck callscheck rumblecheck islandcheck sigdb-fixtures webpatch-fixtures peicon-fixtures ceg-check panel-behavior app-tests \
-@@ -602,17 +621,15 @@ ntdll-resolve:
+         anchorcheck callscheck rumblecheck islandcheck inputgencheck sigdb-fixtures webpatch-fixtures peicon-fixtures ceg-check panel-behavior app-tests \
+@@ -630,17 +649,15 @@ ntdll-resolve:
  		echo "==> ntdll-resolve: $(CX_ROOT) not present, skipped (set CX_ROOT)"; exit 0; fi; \
  	python3 ntdll-patch/resolve.py "$(CX_ROOT)"
  
@@ -89,7 +89,7 @@ index abab1d0..ba2dbd7 100644
  	lipo -create $^ -output $@
  	codesign -fs - $@
  	@echo "==> Built: $@"
-@@ -621,6 +638,10 @@ $(OUT_DIR)/%.o: %.c
+@@ -649,6 +666,10 @@ $(OUT_DIR)/%.o: %.c
  	@mkdir -p $(dir $@)
  	$(CC) $(CFLAGS) -c $< -o $@
  
@@ -100,7 +100,7 @@ index abab1d0..ba2dbd7 100644
  $(RUN_SCRIPT_H): dylib/feats/compat_run.sh dylib/embed_script.py
  	@mkdir -p $(GENERATED_DIR)
  	python3 dylib/embed_script.py $< $@ RUN_SCRIPT
-@@ -639,6 +660,7 @@ $(NATIVE_RUN_H): $(NATIVE_RUN_SH) dylib/embed_script.py
+@@ -669,6 +690,7 @@ $(NATIVE_RUN_H): $(NATIVE_RUN_SH) dylib/embed_script.py
  	python3 dylib/embed_script.py $< $@ NATIVE_RUN_SCRIPT
  
  $(OUT_DIR)/dylib/feats/compat.o: $(RUN_SCRIPT_H) $(NATIVE_RUN_H)
@@ -108,7 +108,7 @@ index abab1d0..ba2dbd7 100644
  
  SUPPORT_DIR        := $(HOME)/Library/Application Support/notproton
  OVERLAY_SHIM_SRC   := overlay-shim/overlay_shim.m
-@@ -809,14 +831,17 @@ helpers-install: $(ICONMAKER) $(APPINFO) $(OWNLAUNCH)
+@@ -839,14 +861,17 @@ helpers-install: $(ICONMAKER) $(APPINFO) $(OWNLAUNCH)
  	@echo "==> Installed: $(SUPPORT_DIR)/{iconmaker,appinfo,ownlaunch}"
  
  dobby:
@@ -134,7 +134,7 @@ index abab1d0..ba2dbd7 100644
  
  STEAM_APP    ?= $$(p=$$(defaults read com.notproton.NotProton steamAppPath 2>/dev/null); printf '%s' "$${p:-/Applications/Steam.app}")
  DEPLOY_DST    = $(STEAM_APP)/Contents/MacOS/notproton.dylib
-@@ -991,6 +1016,6 @@ clean:
+@@ -1021,6 +1046,6 @@ clean:
  
  rebuild: clean all
  

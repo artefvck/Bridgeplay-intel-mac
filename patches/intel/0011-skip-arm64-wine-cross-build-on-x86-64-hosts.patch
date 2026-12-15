@@ -1,18 +1,17 @@
-From 21eb3a81cefa4d453c04bfd406990b5acf3bf240 Mon Sep 17 00:00:00 2001
+From 9d3c743d9f13c044ccb0123b70b2446a8eaa8154 Mon Sep 17 00:00:00 2001
 From: artefvck <artefvck07@gmail.com>
-Date: Sat, 12 Dec 2026 12:31:01 +0700
-Subject: [PATCH 11/12] 0011 skip arm64 Wine cross-build on x86_64 hosts
- (Bridgeplay 5a52a52)
+Date: Tue, 15 Dec 2026 22:17:51 +0700
+Subject: [PATCH 11/13] 0011 skip arm64 Wine cross-build on x86_64 hosts
 
 ---
  Makefile | 13 ++++++++++++-
  1 file changed, 12 insertions(+), 1 deletion(-)
 
 diff --git a/Makefile b/Makefile
-index acafb31..eb1b349 100644
+index c154d679..46408a98 100644
 --- a/Makefile
 +++ b/Makefile
-@@ -897,20 +897,31 @@ WINE_BUILD := scratch/wine-build-dual
+@@ -927,20 +927,31 @@ WINE_BUILD := scratch/wine-build-dual
  
  WINE_BUILD_ARM64 := scratch/wine-build-arm64
  

@@ -1,18 +1,17 @@
-From 6e7318ad57f623222bd36ed3b5d5f99bccc4ca14 Mon Sep 17 00:00:00 2001
+From 950838d1e006b130cdbcb5837c8ae998c1ec78f0 Mon Sep 17 00:00:00 2001
 From: artefvck <artefvck07@gmail.com>
-Date: Sat, 12 Dec 2026 12:28:33 +0700
-Subject: [PATCH 10/12] 0010 pin a single MoltenVK ICD on x86_64 launches
- (Bridgeplay 3b88e36+82eef83, NP-idiomatic)
+Date: Tue, 15 Dec 2026 22:17:51 +0700
+Subject: [PATCH 10/13] 0010 pin a single MoltenVK ICD on x86_64 launches
 
 ---
  dylib/feats/compat_run.sh | 28 +++++++++++++++++++++++++++-
  1 file changed, 27 insertions(+), 1 deletion(-)
 
 diff --git a/dylib/feats/compat_run.sh b/dylib/feats/compat_run.sh
-index f076dd8..4ed35ee 100755
+index 58a6fa72..e89b57dc 100755
 --- a/dylib/feats/compat_run.sh
 +++ b/dylib/feats/compat_run.sh
-@@ -1762,6 +1762,31 @@ np_loader() {
+@@ -1847,6 +1847,31 @@ np_loader() {
    fi
  }
  
@@ -44,7 +43,7 @@ index f076dd8..4ed35ee 100755
  # Keeps Wine from inheriting the prefix and template locks (fd 8 and 9).
  without_lock_fds() {
    "$@" 8>&- 9>&-
-@@ -4229,6 +4254,7 @@ elif [ -s "$game_mode_off" ]; then
+@@ -4407,6 +4432,7 @@ elif [ -s "$game_mode_off" ]; then
    fi
  fi
  trap 'np_postexit_run "$?"' EXIT
@@ -52,7 +51,7 @@ index f076dd8..4ed35ee 100755
  if [ -n "$game_runner" ]; then
    shim="$HOME/Library/Application Support/notproton/overlay-shim.dylib"
    inserts="$STEAM_DYLD_INSERT_LIBRARIES"
-@@ -4274,7 +4300,7 @@ NP_FEAT_ENVS
+@@ -4452,7 +4478,7 @@ NP_FEAT_ENVS
      eval "value=\$NOTPROTON_ENV_$name"
      set -- --env "$name=$value" "$@"
    done

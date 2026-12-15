@@ -5,9 +5,10 @@ These patches carry the dylib/build half of the Intel Mac port to
 diverged from this fork (extra hooks such as `hook_ceg.c`, different
 `compat.c` probes, a differently formatted `Makefile`, a differently shaped
 app). They were adapted by hand against upstream `main` at
-`bbcf0fd` (1.3.1) — the older 2-patch series was based on `465b2d7` and no
-longer applies there (0002's Makefile hunk rotted) — and verified on a
-pristine clone of that tree: the series applies cleanly in order, the C
+`0da2459` (1.3.1 + 20 commits; 0002's Makefile hunk needed hand adaptation
+for upstream's changed `.PHONY` context, and 0013's island hunks for its
+`remap_words` rewrite plus new arm64-only islandcheck cases) — and verified
+on a pristine clone of that tree: the series applies cleanly in order, the C
 syntax sweep is clean on both archs, and `make dobby && make dylib` links a
 real fat `notproton.dylib`. 0013 came from running the patched tree on a
 real x86_64 host (see Verification).
@@ -143,10 +144,12 @@ Known gaps in the x86_64 slice:
 
 ## Verification performed here
 
-- Pristine NotProton clone at `bbcf0fd` + this series: applies cleanly
-  in order; C syntax sweep 0 fails on both archs (36 dylib sources);
-  `make dobby && make dylib` links a fat dylib (`lipo -info`: x86_64 +
-  arm64); `make iconmaker appinfo ownlaunch` produces fat helpers.
+- Pristine NotProton clone at `0da2459` + this series: `git am` applies
+  cleanly in order; `make islandcheck` green on x86_64 (the adapted
+  rel32 redirect lands, patched pages stay r-x); `make dobby && make
+  dylib` links a fat dylib (`lipo -info`: x86_64 + arm64). At the
+  previous base `bbcf0fd` the same checks plus the C syntax sweep on
+  both archs (36 dylib sources) and fat helpers were verified.
 - `0008` against a real Intel Steam (build 1794536281): all 24 AOBs
   sole-match (21 in `steamclient.dylib`'s x86_64 slice, 3 in
   `steamui.dylib`'s), each landing exactly on its recorded

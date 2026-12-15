@@ -1,8 +1,7 @@
-From 98631a749588a6476a8cb581cbeaeb6ce9446a66 Mon Sep 17 00:00:00 2001
+From dac14c5ecac3b167ffbdba93b3cbf3f5bbaf907d Mon Sep 17 00:00:00 2001
 From: artefvck <artefvck07@gmail.com>
-Date: Sat, 12 Dec 2026 11:23:00 +0700
-Subject: [PATCH 01/12] 0001 dylib arch support (existing series, rebased onto
- bbcf0fd)
+Date: Tue, 15 Dec 2026 22:17:34 +0700
+Subject: [PATCH 01/13] 0001 dylib arch support (existing series, rebased onto
 
 ---
  dylib/core/loader.c         |  6 ++++++
@@ -16,7 +15,7 @@ Subject: [PATCH 01/12] 0001 dylib arch support (existing series, rebased onto
  8 files changed, 97 insertions(+), 14 deletions(-)
 
 diff --git a/dylib/core/loader.c b/dylib/core/loader.c
-index 773b720..991fbcf 100644
+index 36c714c1..4c67b6fa 100644
 --- a/dylib/core/loader.c
 +++ b/dylib/core/loader.c
 @@ -98,7 +98,13 @@ static void sigdb_path_for(char *buf, size_t buf_size) {
@@ -34,7 +33,7 @@ index 773b720..991fbcf 100644
      if (pick_latest_sigdb(dir, buf, buf_size) == 0)
          return;
 diff --git a/dylib/feats/compat.c b/dylib/feats/compat.c
-index 9fd709b..607db2f 100644
+index 9fd709be..607db2fa 100644
 --- a/dylib/feats/compat.c
 +++ b/dylib/feats/compat.c
 @@ -303,6 +303,10 @@ uint32_t np_compat_enabled_off(void) {
@@ -57,7 +56,7 @@ index 9fd709b..607db2f 100644
  
  bool np_compat_is_windows_only_table(const void *compat_mgr, const void *map) {
 diff --git a/dylib/feats/usershortcuts.c b/dylib/feats/usershortcuts.c
-index af71124..308e50a 100644
+index af71124e..308e50ae 100644
 --- a/dylib/feats/usershortcuts.c
 +++ b/dylib/feats/usershortcuts.c
 @@ -52,14 +52,23 @@ static _Atomic uintptr_t g_scan_missed;  // CUser the last scan came up empty on
@@ -93,7 +92,7 @@ index af71124..308e50a 100644
  
  int np_usershortcuts_bind(const struct mach_header_64 *mh, intptr_t slide,
 diff --git a/dylib/hooks/hook_ceg.c b/dylib/hooks/hook_ceg.c
-index 7af6243..e3ded04 100644
+index 7af6243d..e3ded042 100644
 --- a/dylib/hooks/hook_ceg.c
 +++ b/dylib/hooks/hook_ceg.c
 @@ -39,8 +39,8 @@ void np_hooks_ceg_service_installed(void) {
@@ -122,7 +121,7 @@ index 7af6243..e3ded04 100644
  }
  
 diff --git a/dylib/hooks/hook_compat.c b/dylib/hooks/hook_compat.c
-index 2f8caed..9fd5c50 100644
+index 2f8caed3..9fd5c50b 100644
 --- a/dylib/hooks/hook_compat.c
 +++ b/dylib/hooks/hook_compat.c
 @@ -153,11 +153,11 @@ void np_hooks_compat_publish_originals(void) {
@@ -154,7 +153,7 @@ index 2f8caed..9fd5c50 100644
          return;
  
 diff --git a/dylib/hooks/hooks.h b/dylib/hooks/hooks.h
-index ef0bae0..b0b6ead 100644
+index 6b1b7cc6..396ae626 100644
 --- a/dylib/hooks/hooks.h
 +++ b/dylib/hooks/hooks.h
 @@ -11,8 +11,32 @@ typedef enum {
@@ -192,7 +191,7 @@ index ef0bae0..b0b6ead 100644
  typedef struct {
      const char      *label;
 diff --git a/dylib/resolver/anchor.c b/dylib/resolver/anchor.c
-index 91f09a5..ea0aeb6 100644
+index 91f09a52..ea0aeb69 100644
 --- a/dylib/resolver/anchor.c
 +++ b/dylib/resolver/anchor.c
 @@ -7,6 +7,26 @@
@@ -228,7 +227,7 @@ index 91f09a5..ea0aeb6 100644
  }
 +#endif // arm64 anchor walker
 diff --git a/dylib/resolver/resolver.c b/dylib/resolver/resolver.c
-index 46c5268..9f70b5a 100644
+index 46c52681..9f70b5a9 100644
 --- a/dylib/resolver/resolver.c
 +++ b/dylib/resolver/resolver.c
 @@ -9,7 +9,20 @@

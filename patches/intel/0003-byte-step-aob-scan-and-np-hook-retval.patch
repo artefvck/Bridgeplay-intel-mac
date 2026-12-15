@@ -1,8 +1,7 @@
-From eee529d6d9acff8b636a455dc6f3dac08bc4f564 Mon Sep 17 00:00:00 2001
+From 031acc1c5db48d500e1b06fe0db3dfca3175a0b0 Mon Sep 17 00:00:00 2001
 From: artefvck <artefvck07@gmail.com>
-Date: Sat, 12 Dec 2026 11:27:05 +0700
-Subject: [PATCH 03/12] 0003 byte-step AOB scan and NP_HOOK_RETVAL (from
- Bridgeplay 3eef4dd)
+Date: Tue, 15 Dec 2026 22:17:50 +0700
+Subject: [PATCH 03/13] 0003 byte-step AOB scan and NP_HOOK_RETVAL (from
 
 ---
  dylib/hooks/hook_compat.c | 13 ++++++++-----
@@ -11,7 +10,7 @@ Subject: [PATCH 03/12] 0003 byte-step AOB scan and NP_HOOK_RETVAL (from
  3 files changed, 15 insertions(+), 6 deletions(-)
 
 diff --git a/dylib/hooks/hook_compat.c b/dylib/hooks/hook_compat.c
-index 9fd5c50..eeab7d0 100644
+index 9fd5c50b..eeab7d0a 100644
 --- a/dylib/hooks/hook_compat.c
 +++ b/dylib/hooks/hook_compat.c
 @@ -149,14 +149,15 @@ void np_hooks_compat_publish_originals(void) {
@@ -46,7 +45,7 @@ index 9fd5c50..eeab7d0 100644
          return;
  
 diff --git a/dylib/hooks/hooks.h b/dylib/hooks/hooks.h
-index b0b6ead..0395222 100644
+index 396ae626..ff78c32e 100644
 --- a/dylib/hooks/hooks.h
 +++ b/dylib/hooks/hooks.h
 @@ -28,6 +28,7 @@ typedef np_x86_64_ctx_t np_hook_ctx_t;
@@ -66,7 +65,7 @@ index b0b6ead..0395222 100644
  
  typedef struct {
 diff --git a/dylib/resolver/aob.c b/dylib/resolver/aob.c
-index 257c3db..4795b1e 100644
+index 257c3db1..4795b1e9 100644
 --- a/dylib/resolver/aob.c
 +++ b/dylib/resolver/aob.c
 @@ -96,8 +96,12 @@ uintptr_t np_scan_sole_match(uintptr_t base, size_t size,

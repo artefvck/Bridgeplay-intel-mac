@@ -1,27 +1,20 @@
-From 040bc73dd2b2519a9c4714154447eeb2a3402964 Mon Sep 17 00:00:00 2001
+From b676042008766b297e3d39e110a9d84b973ec9b9 Mon Sep 17 00:00:00 2001
 From: artefvck <artefvck07@gmail.com>
-Date: Sat, 12 Dec 2026 13:27:54 +0700
+Date: Tue, 15 Dec 2026 22:19:31 +0700
 Subject: [PATCH] 0013 x86_64 island redirects, anchorcheck AOB verdicts,
- rumble gate
 
-Live Intel-host findings: anchorcheck could never pass an AOB-kind
-database (anchor stub returns 0 by design); np_redirect_code/stub
-decode were arm64-only so hook_launch's import redirect stayed off;
-rumble decoders read arm64 shapes. Port island to x86_64 (FF25 stub
-slot, RIP-relative direct-load scan, rel32 trampoline), count
-AOB-resolved rows in anchorcheck, gate rumble explicitly.
 ---
- dylib/core/island.c       | 123 +++++++++++++++++++++++++++++++++++---
- dylib/feats/compat.c      |  35 +++++++++++
+ dylib/core/island.c       | 117 +++++++++++++++++++++++++++++++++++++-
+ dylib/feats/compat.c      |  35 ++++++++++++
  dylib/hooks/hook_compat.c |   8 ++-
  dylib/hooks/hook_rumble.c |   6 ++
  dylib/tests/anchorcheck.c |  22 ++++++-
- dylib/tests/islandcheck.c |  75 +++++++++++++++++++++++
+ dylib/tests/islandcheck.c |  77 +++++++++++++++++++++++++
  dylib/tests/rumblecheck.c |   6 ++
- 7 files changed, 264 insertions(+), 11 deletions(-)
+ 7 files changed, 265 insertions(+), 6 deletions(-)
 
 diff --git a/dylib/core/island.c b/dylib/core/island.c
-index 42f0fe0..e7ca89b 100644
+index 04c70836..77fb7e20 100644
 --- a/dylib/core/island.c
 +++ b/dylib/core/island.c
 @@ -15,13 +15,21 @@
@@ -47,28 +40,8 @@ index 42f0fe0..e7ca89b 100644
  }
  
  static int region_at(mach_vm_address_t *at, mach_vm_size_t *size, vm_prot_t *prot) {
-@@ -67,8 +75,8 @@ static int seal_rx(mach_vm_address_t at, mach_vm_size_t size) {
-            mach_vm_protect(self, at, size, FALSE, RX) == KERN_SUCCESS;
- }
- 
--// Patches one instruction while the page stays executable.
--static int remap_word(uintptr_t site, uint32_t word) {
-+// Patches `n` bytes while the page stays executable.
-+static int remap_bytes(uintptr_t site, const void *bytes, size_t n) {
-     mach_port_t self = mach_task_self();
-     mach_vm_size_t size = (mach_vm_size_t)getpagesize();
-     mach_vm_address_t base = site & ~(uintptr_t)(size - 1), at = base, copy = 0;
-@@ -80,7 +88,7 @@ static int remap_word(uintptr_t site, uint32_t word) {
-         mach_vm_deallocate(self, copy, size);
-         return 0;
-     }
--    memcpy((void *)(uintptr_t)(copy + (site - base)), &word, sizeof word);
-+    memcpy((void *)(uintptr_t)(copy + (site - base)), bytes, n);
-     sys_icache_invalidate((void *)(uintptr_t)copy, (size_t)size);
-     vm_prot_t cur = 0, max = 0;
-     mach_vm_address_t dst = base;
-@@ -92,6 +100,48 @@ static int remap_word(uintptr_t site, uint32_t word) {
-     return ok;
+@@ -108,6 +116,51 @@ int np_patch_code(uintptr_t at, const uint32_t *words, size_t n) {
+     return 1;
  }
  
 +#if defined(__x86_64__)
@@ -98,7 +71,10 @@ index 42f0fe0..e7ca89b 100644
 +    uint8_t br[5] = { 0xE9, 0, 0, 0, 0 };  // jmp rel32
 +    int32_t rel32 = (int32_t)rel;
 +    memcpy(br + 1, &rel32, sizeof rel32);
-+    if (!remap_bytes(site, br, sizeof br)) {
++    uint32_t words[2];
++    memcpy(words, (const void *)(uintptr_t)site, sizeof words);  // keep the bytes after the jmp
++    memcpy(words, br, sizeof br);
++    if (!remap_words(site, words, 2)) {
 +        NP_WARN("[island] %s: the instruction at 0x%lx cannot be swapped in", what, (unsigned long)site);
 +        mach_vm_deallocate(mach_task_self(), (mach_vm_address_t)(uintptr_t)island, size);
 +        return 0;
@@ -116,23 +92,12 @@ index 42f0fe0..e7ca89b 100644
  int np_redirect_code(uintptr_t site, void *target, const char *what) {
      if (!site || (site & 3) || !target) return 0;
  #if __has_feature(ptrauth_calls)
-@@ -113,9 +163,8 @@ int np_redirect_code(uintptr_t site, void *target, const char *what) {
-         return 0;
-     }
-     sys_icache_invalidate(island, 16);
--
-     uint32_t b = a64_enc_b(site, (uintptr_t)island);
--    if (!remap_word(site, b)) {
-+    if (!remap_bytes(site, &b, sizeof b)) {
-         NP_WARN("[island] %s: the instruction at 0x%lx cannot be swapped in", what, (unsigned long)site);
-         mach_vm_deallocate(mach_task_self(), (mach_vm_address_t)(uintptr_t)island, size);
-         return 0;
-@@ -131,7 +180,66 @@ int np_redirect_code(uintptr_t site, void *target, const char *what) {
+@@ -147,7 +200,66 @@ int np_redirect_code(uintptr_t site, void *target, const char *what) {
             (unsigned long)(uintptr_t)target, (unsigned long)(uintptr_t)island);
      return 1;
  }
 +#endif
- 
++
 +#if defined(__x86_64__)
 +uintptr_t np_stub_slot(const uint32_t *stub, uintptr_t pc) {
 +    const uint8_t *b = (const uint8_t *)stub;
@@ -147,7 +112,7 @@ index 42f0fe0..e7ca89b 100644
 +    }
 +    return 0;
 +}
-+
+ 
 +// Counts instructions in __text that load the slot directly instead of
 +// going through the stub: FF /2,/4,/6 with a RIP-relative ModRM, REX.W
 +// 8B with a RIP-relative ModRM, and REX.W movabs of the slot address.
@@ -194,7 +159,7 @@ index 42f0fe0..e7ca89b 100644
  uintptr_t np_stub_slot(const uint32_t *stub, uintptr_t pc) {
      uint32_t rd, rn, rt, off;
      uintptr_t page;
-@@ -177,6 +285,7 @@ size_t np_direct_slot_loads(const struct mach_header_64 *mh, intptr_t slide, uin
+@@ -193,6 +305,7 @@ size_t np_direct_slot_loads(const struct mach_header_64 *mh, intptr_t slide, uin
      }
      return found;
  }
@@ -202,7 +167,7 @@ index 42f0fe0..e7ca89b 100644
  
  static void *strip(void *p) {
  #if __has_feature(ptrauth_calls)
-@@ -197,7 +306,7 @@ int np_redirect_import(const struct mach_header_64 *mh, intptr_t slide, const ch
+@@ -213,7 +326,7 @@ int np_redirect_import(const struct mach_header_64 *mh, intptr_t slide, const ch
      }
      uintptr_t slot = np_stub_slot((const uint32_t *)stub, stub);
      if (!slot) {
@@ -212,7 +177,7 @@ index 42f0fe0..e7ca89b 100644
      }
      // dlsym can grab the wrong image's copy.
 diff --git a/dylib/feats/compat.c b/dylib/feats/compat.c
-index 8bdda32..d84d5c2 100644
+index 8bdda326..d84d5c24 100644
 --- a/dylib/feats/compat.c
 +++ b/dylib/feats/compat.c
 @@ -1168,11 +1168,46 @@ static uint64_t enabled_getter(void *compat_mgr) {
@@ -263,7 +228,7 @@ index 8bdda32..d84d5c2 100644
  int np_compat_bind_manager(const struct mach_header_64 *mh, intptr_t slide,
                             uintptr_t bis_enabled) {
 diff --git a/dylib/hooks/hook_compat.c b/dylib/hooks/hook_compat.c
-index 88042e0..db1c1bd 100644
+index 88042e0b..db1c1bda 100644
 --- a/dylib/hooks/hook_compat.c
 +++ b/dylib/hooks/hook_compat.c
 @@ -272,8 +272,10 @@ static np_patch_entry_t g_hooks[] = {
@@ -291,7 +256,7 @@ index 88042e0..db1c1bd 100644
          .signature = "CCompatManager::ResolveCompatToolForApp.local_redirect",
  #endif
 diff --git a/dylib/hooks/hook_rumble.c b/dylib/hooks/hook_rumble.c
-index 9c970dd..05733a6 100644
+index 9c970dd6..05733a6b 100644
 --- a/dylib/hooks/hook_rumble.c
 +++ b/dylib/hooks/hook_rumble.c
 @@ -362,6 +362,12 @@ void np_hooks_rumble_install(const struct mach_header_64 *mh, intptr_t slide) {
@@ -308,7 +273,7 @@ index 9c970dd..05733a6 100644
      g_xinput_vptr = np_rtti_vptr(mh, slide, g_text, g_text_sz, XINPUT_TYPE);
      if (!g_thread_vptr || !g_xinput_vptr) {
 diff --git a/dylib/tests/anchorcheck.c b/dylib/tests/anchorcheck.c
-index 7eff45c..3f441f0 100644
+index 7eff45c4..3f441f03 100644
 --- a/dylib/tests/anchorcheck.c
 +++ b/dylib/tests/anchorcheck.c
 @@ -20,7 +20,11 @@
@@ -358,10 +323,10 @@ index 7eff45c..3f441f0 100644
          else if (!r->anchor)                   { verdict = (r->has_pattern && r->aob)
                                                               ? "ANCHOR FAILED (aob resolves)"
 diff --git a/dylib/tests/islandcheck.c b/dylib/tests/islandcheck.c
-index d519694..2164bda 100644
+index 5f63cb57..33098e3b 100644
 --- a/dylib/tests/islandcheck.c
 +++ b/dylib/tests/islandcheck.c
-@@ -40,6 +40,24 @@ static uint32_t ldr_lit(uint32_t rt, uintptr_t pc, uintptr_t to) {
+@@ -41,6 +41,24 @@ static uint32_t ldr_lit(uint32_t rt, uintptr_t pc, uintptr_t to) {
  }
  
  static void stub_cases(void) {
@@ -386,7 +351,7 @@ index d519694..2164bda 100644
      static uint32_t s[4];
      uintptr_t pc = (uintptr_t)s;
      uintptr_t up = (pc & ~(uintptr_t)0xFFF) + ((uintptr_t)0x5123 << 12);
-@@ -53,13 +71,27 @@ static void stub_cases(void) {
+@@ -54,13 +72,27 @@ static void stub_cases(void) {
      check(np_stub_slot(s, pc) == 0, "an arm64e auth stub is refused");
      s[0] = adrp(17, pc, up); s[1] = ldr_x(16, 17, 0x18); s[2] = BR_X16;
      check(np_stub_slot(s, pc) == 0, "a stub through another register is refused");
@@ -414,7 +379,7 @@ index d519694..2164bda 100644
  }
  
  #define WORDS 256
-@@ -87,6 +119,34 @@ static void load_cases(void) {
+@@ -88,6 +120,34 @@ static void load_cases(void) {
      image.sect.addr = (uintptr_t)code;
      image.sect.size = sizeof code;
  
@@ -449,7 +414,7 @@ index d519694..2164bda 100644
      uintptr_t at = (uintptr_t)code, slot = at + 0x8000 + 0x7F8, page = slot & ~(uintptr_t)0xFFF;
      uint32_t lo = (uint32_t)(slot & 0xFFF);
  #define RESET() for (int i = 0; i < WORDS; i++) code[i] = NOP
-@@ -113,6 +173,7 @@ static void load_cases(void) {
+@@ -114,6 +174,7 @@ static void load_cases(void) {
      check(scan(slot) == 2, "each load counts once");
  #undef PC
  #undef RESET
@@ -457,7 +422,7 @@ index d519694..2164bda 100644
  }
  
  static vm_prot_t max_prot(uintptr_t addr, vm_prot_t *cur) {
-@@ -142,8 +203,16 @@ static void live_patch_cases(void) {
+@@ -143,8 +204,16 @@ static void live_patch_cases(void) {
            "a redirected function lands in the replacement");
      uintptr_t island = 0;
      vm_prot_t cur = 0;
@@ -474,7 +439,7 @@ index d519694..2164bda 100644
      check(max_prot(site, &cur) == (VM_PROT_READ | VM_PROT_EXECUTE) && cur == (VM_PROT_READ | VM_PROT_EXECUTE),
            "the patched page is r-x as it was");
      check(!np_redirect_code(site, (void *)island_two, "again") || call_one() == 2,
-@@ -152,9 +221,15 @@ static void live_patch_cases(void) {
+@@ -153,13 +222,20 @@ static void live_patch_cases(void) {
      size_t page = (size_t)getpagesize();
      uintptr_t n = (uintptr_t)island_neighbour;
      if ((n & ~(uintptr_t)(page - 1)) == (site & ~(uintptr_t)(page - 1))) {
@@ -490,8 +455,21 @@ index d519694..2164bda 100644
      } else {
          printf("  skip  the two functions landed on different pages\n");
      }
+ 
++#if !defined(__x86_64__)  // np_patch_code writes arm64 words; the encodings below are arm64
+     uint32_t eight[2] = { 0x52800100u, 0xD65F03C0u };  // mov w0,#8 ; ret
+     check(np_patch_code(n, eight, 2) && call_neighbour() == 8 && call_one() == 2,
+           "a multi-word patch lands and leaves the redirect alone");
+@@ -176,6 +252,7 @@ static void live_patch_cases(void) {
+         printf("  skip  no r-x anonymous pages here\n");
+     }
+     if (two != MAP_FAILED) munmap(two, 2 * page);
++#endif
+ 
+     const struct mach_header_64 *mh = (const struct mach_header_64 *)_dyld_get_image_header(0);
+     intptr_t slide = _dyld_get_image_vmaddr_slide(0);
 diff --git a/dylib/tests/rumblecheck.c b/dylib/tests/rumblecheck.c
-index 91b125b..fe57b7d 100644
+index 91b125bc..fe57b7d7 100644
 --- a/dylib/tests/rumblecheck.c
 +++ b/dylib/tests/rumblecheck.c
 @@ -354,6 +354,12 @@ static void mapping_cases(void) {
