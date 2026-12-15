@@ -5224,6 +5224,15 @@ prepare_prefix_directory() {
   mkdir -p "$STEAM_COMPAT_DATA_PATH" || return 1
   prefix_lock="$STEAM_COMPAT_DATA_PATH/.notproton-prefix.lock"
   [ ! -L "$prefix_lock" ] && { [ ! -e "$prefix_lock" ] || [ -f "$prefix_lock" ]; } || return 1
+  # Several macOS users can share one Steam library: the lock may already exist
+  # owned by another user without write permission for us, and a failed exec
+  # redirection would kill the shell before anything is logged (the log lives
+  # in this same directory). Recreate it writable when the directory allows.
+  if ! ( : >> "$prefix_lock" ) 2>/dev/null; then
+    [ -w "$STEAM_COMPAT_DATA_PATH" ] || return 1
+    rm -f "$prefix_lock" || return 1
+    ( umask 000; : >> "$prefix_lock" ) || return 1
+  fi
   exec 8>> "$prefix_lock"
   if ! /usr/bin/lockf -s -t 0 8; then
     echo "=== another launch is preparing this prefix ===" >> "$log" 2>&1 || true
